@@ -122,7 +122,10 @@ lesson — 9 touches, 12.7 PPR W11, invisible to the value-ranked waiver
 surface while it suggested Dobbins, whose snap share had collapsed to
 1%; line only, never a suggested move; top-4 FAs, injured, claimed, and
 teamless players are excluded)
-and the suggestion engine streams only decisive upgrades: a top-12 ROS
+and the suggestion engine never names a snap-collapsed top FA as an ADD
+(2026-12-01 — last game ≤5% snaps after a ≥20% prior-game average; the
+Dobbins half of the Nov 24 lesson, the value feed hadn't repriced the
+lost job) and streams only decisive upgrades: a top-12 ROS
 unit 8+ ranks better than his current one — "current" is the keeper,
 the best-ranked unit on the roster, not whichever unit is listed first
 (2026-11-16: K/DEF carry no FantasyCalc value, so roster order used to
@@ -326,6 +329,13 @@ be redundant):
      Exception (E15): the IR stash hunt deliberately adds IR/Out players
      — precisely because they're injured — to stash in an open IR slot.
      The veto still applies to every other add.
+   - **Snap-cliff veto (2026-12-01, Dobbins lesson).** Never suggest
+     adding a top free agent whose last-game snap share collapsed after
+     a real role (last game ≤5% snaps, prior-game average ≥20%): the
+     value feed hasn't repriced the lost job, so the number is stale
+     the same way an injury flag is. The engine skips the position
+     outright, like the injury veto — the player still shows on the
+     top-FA lines, just never as a suggested ADD.
    - **Proven-starter tiebreak.** Don't churn a healthy, proven starter
      for an unproven free agent on a modest value gap. The gap needs to
      be decisive (roughly 40%+) or the current starter unstartable.
