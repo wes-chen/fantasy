@@ -676,7 +676,7 @@ position, and the G1 WIRE line only catches usage-vs-output gaps
 (buy-low), not a role breakout. Johnson's FantasyCalc value was ~0, so
 he was invisible while the board suggested Dobbins, whose snap share
 had collapsed 36% -> 1% (the Dobbins half — a snap-cliff avoid on
-suggested ADDs — is still unbuilt; see next candidate below).
+suggested ADDs — is built; see Snap-cliff avoid below).
 
 Fix: `fi.load_usage()` now records `last_pts` (PPR of the most recent
 stats week, alongside `last_touches`/`last_snap`), and
@@ -718,3 +718,57 @@ the call site now excludes the full top-4 shown. Near-misses the gates
 correctly hold out: Fehoko (8 touches, 7.9 PPR — just under the floor),
 Ekeler (10 touches, 6.4 PPR), Estime (8 touches, 2.1 PPR, Out), Vele
 (7 touches despite 14.6 PPR).
+
+## Snap-cliff avoid (2026-12-01)
+
+The other half of the Nov 24 Dobbins lesson. The rising-role wire (above)
+is the breakout half; this is the collapse half. On Nov 24 the board
+suggested ADD J.K. Dobbins / DROP Daniel Jones while Dobbins' snap share
+had collapsed 36% -> 1% — Jonah Coleman had taken the Denver job in Week
+11 (1 snap, 1 carry, 0 yards) and Dobbins' FantasyCalc value (168) hadn't
+repriced the lost role. The injury veto couldn't catch it: Dobbins was
+healthy at suggestion time (he was suspended later).
+
+Fix: `fi.load_usage()` now records `prev_snap` (average snap share over
+the games before the most recent one) and `snap_n` (games of snap
+history), and `fi.snap_cliff(u, nfl_week)` fires when the last game is
+<= 5% snaps after a >= 20% prior-game average, with >= 3 snap games of
+history and the game within 2 weeks (one bye) — the mirror of the
+recent-role shield's window, inverted. QBs included (a benched starter
+reads the same way); K/DEF have no usage rows and never trip. A bench
+player who never had a role (low prior average) or a one-game cameo (no
+history) never trips it. The call site in the waiver suggestion loop
+skips a snap-collapsed top FA outright — same shape as the HURT veto,
+no fall-through to the next FA, since the engine only ever prices the
+top FA per position — counts the skip and prints
+`(N snap-collapsed FA(s) skipped: role gone last game)`. The player
+still shows on the top-FA lines, just never as a suggested ADD. Lookup
+is by exact nkey only; an LA/LAR-style team mismatch fails open (no
+veto) rather than attaching another team's snaps.
+
+Calibration, W13 nflverse scan (last game W11+): 12 players trip the
+gate league-wide, all plausibly role-dead — Winston (NYG, benched for
+Dart's return), Mariota (WAS, Daniels back), Shedeur Sanders (CLE),
+Dobbins (DEN), Legette (CAR), Raheim Sanders (CLE), Keaton Mitchell
+(LAC), Demercado (HOU), Skyy Moore (GB), Reggie Virgil (ARI), Cade
+Stover (HOU), Theo Wease (LAC). No live top FA in either league trips
+it today (Dobbins is Suspended, so the HURT veto already excludes him),
+so today's live effect is nil — the veto is insurance for the next
+role collapse, carried by the unit tests and the live pin.
+
+Golden tests: `load_usage` fixture pin (`prev_snap` 0.45 / `last_snap`
+0.01 / `snap_n` 3 on a 0.50-0.40-0.01 series); selector unit checks
+(Dobbins live case; QB benched-starter case; last/prior boundaries
+inclusive at 0.05/0.20; low-prior, short-history, stale, K/DEF, and
+missing-field negatives; empty/None; constants; one-call-site pin with
+the skip-count note); live pin per league (no suggested ADD is
+snap-collapsed — vacuous when a board suggests no moves).
+
+Baseline note: the Dec 1 suite run was RED before this change on the
+rising-role live pin — the pin's `split("; ")` cut Dulcich's entry in
+two on the semicolon inside his `[CLAIM — clears ~Thu 12:12am PT (2d
+drop cooldown); burns #11]` tag and failed on the phantom
+"burns #11][P- brutal]" piece while the board line was correct. The pin
+now splits only on "; " followed by a new entry start (`Name
+(POS,TEAM)` lookahead), with a unit check on the Dulcich line. The
+engine was not at fault; the pin was.
