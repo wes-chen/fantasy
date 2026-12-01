@@ -1238,6 +1238,40 @@ check("load_usage: last_pts is the most recent week's PPR, not the max",
 os.unlink(_sp)
 os.unlink(_np)
 
+# load_usage: prev_snap is the average snap share over the games BEFORE
+# the most recent one — the snap-cliff baseline (2026-12-01 Dobbins
+# lesson). W5 0.50, W6 0.40, W7 0.01 must report prev 0.45, last 0.01,
+# snap_n 3 — not the season average 0.30, which would hide the cliff.
+_CLIFF_STATS_CSV = ("player_display_name,team,position,week,season_type,carries,"
+              "targets,passing_yards,passing_tds,passing_interceptions,"
+              "rushing_yards,rushing_tds,rushing_fumbles_lost,receptions,"
+              "receiving_yards,receiving_tds,receiving_fumbles_lost,"
+              "receiving_air_yards,target_share,air_yards_share,wopr,"
+              "passing_2pt_conversions,rushing_2pt_conversions,"
+              "receiving_2pt_conversions\n"
+              "Cliff Test,DEN,RB,5,REG,10,1,0,0,0,40,0,0,1,5,0,0,10,0.03,"
+              "0.01,0.05,0,0,0\n"
+              "Cliff Test,DEN,RB,6,REG,8,1,0,0,0,30,0,0,1,4,0,0,8,0.03,"
+              "0.01,0.05,0,0,0\n"
+              "Cliff Test,DEN,RB,7,REG,1,0,0,0,0,2,0,0,0,0,0,0,0,0.01,"
+              "0.00,0.01,0,0,0\n")
+_CLIFF_SNAP_CSV = ("player,team,position,week,season_type,offense_pct\n"
+             "Cliff Test,DEN,RB,5,REG,0.50\n"
+             "Cliff Test,DEN,RB,6,REG,0.40\n"
+             "Cliff Test,DEN,RB,7,REG,0.01\n")
+with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as _sf, \
+     tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as _nf:
+    _sf.write(_CLIFF_STATS_CSV)
+    _nf.write(_CLIFF_SNAP_CSV)
+    _sp, _np = _sf.name, _nf.name
+_cll = fi.load_usage(_sp, _np)[("cliff test", "DEN", "RB")]
+check("load_usage: prev_snap is the pre-last-game snap average (0.45), "
+      "last_snap the collapse (0.01), snap_n 3",
+      _cll["prev_snap"] == 0.45 and _cll["last_snap"] == 0.01
+      and _cll["snap_n"] == 3 and _cll["last_week"] == 7)
+os.unlink(_sp)
+os.unlink(_np)
+
 # Rising-role wire (2026-11-24 Ty Johnson lesson): a free agent whose last
 # game shows a live role (≥8 touches AND ≥8 PPR) must surface even when
 # his FantasyCalc value is ~zero — suggested ADDs only ever consider the
@@ -1352,6 +1386,77 @@ check("rising_role_wire: one call site, excluding the top-4 shown per "
       and "_top_fa_sids = {pid_s for _p in WPOS" in _src
       and "for (_, _, _, pid_s) in fa_by_pos.get(_p, [])[:4]}" in _src,
       f"count={_src.count('rising_role_wire(')}")
+
+# Rising-role live-pin splitter (2026-12-01): entries are "; "-separated,
+# but so is the inside of a [CLAIM — clears ...; burns #N] tag — the old
+# split("; ") cut Dulcich's entry in two and the pin failed on the phantom
+# "burns #11][P- brutal]" piece while the board line was correct. The
+# splitter must cut only on "; " followed by a new entry start.
+_RR_SPLIT_LINE = ("Greg Dulcich (TE,MIA) 8 touches, 17.8 PPR W12 — FC 0 "
+                  "[CLAIM — clears ~Thu 12:12am PT (2d drop cooldown); "
+                  "burns #11][P- brutal]; Ja'Kobi Lane (WR,BAL) 11 touches, "
+                  "9.1 PPR W12 — FC 64(-149/30d) [FA NOW — instant add, no "
+                  "priority cost]; Ameer Abdullah (RB,JAX) 10 touches, 8.5 "
+                  "PPR W12 — FC 0 [FA NOW — instant add, no priority cost]")
+_RR_SPLIT = re.split(r"; (?=[A-Za-z][A-Za-z'.\- ]+ \([A-Z]+,[A-Z]+\))",
+                     _RR_SPLIT_LINE)
+check("rising-role pin: splitter keeps a [CLAIM — ...; burns #N] tag "
+      "inside its entry (Dulcich Dec 1 case)",
+      len(_RR_SPLIT) == 3
+      and _RR_SPLIT[0].startswith("Greg Dulcich (TE,MIA)")
+      and "burns #11" in _RR_SPLIT[0]
+      and _RR_SPLIT[1].startswith("Ja'Kobi Lane (WR,BAL)")
+      and _RR_SPLIT[2].startswith("Ameer Abdullah (RB,JAX)"))
+check("rising-role pin: plain split would still break the tag (guards "
+      "the regression)",
+      len(_RR_SPLIT_LINE.split("; ")) == 4)
+
+# Snap-cliff avoid (2026-12-01 Dobbins lesson, second half): a free agent
+# whose last-game snap share collapsed after a real role is a stale-value
+# trap, not a find — Dobbins sat at FC 168 with snaps 36% -> 1% after
+# Coleman took the Denver job, and the board suggested ADD Dobbins. The
+# selector fires on last <= 5% after a >= 20% prior-game average, with
+# >= 3 games of snap history and the game within 2 weeks (one bye).
+def _sc_u(pos, snap_n, last_week, last_snap, prev_snap):
+    return {"pos": pos, "snap_n": snap_n, "last_week": last_week,
+            "last_snap": last_snap, "prev_snap": prev_snap}
+
+check("snap_cliff: Dobbins live case fires (last 0.01, prior 0.36, "
+      "10 snap games, W11 at nfl_week 13)",
+      fi.snap_cliff(_sc_u("RB", 10, 11, 0.01, 0.36), 13))
+check("snap_cliff: QB benched starter fires (Winston/Mariota shape)",
+      fi.snap_cliff(_sc_u("QB", 10, 12, 0.05, 0.54), 13))
+check("snap_cliff: last-snap boundary is inclusive at 0.05",
+      fi.snap_cliff(_sc_u("RB", 5, 12, 0.05, 0.30), 13)
+      and not fi.snap_cliff(_sc_u("RB", 5, 12, 0.06, 0.30), 13))
+check("snap_cliff: prior-average boundary is inclusive at 0.20",
+      fi.snap_cliff(_sc_u("RB", 5, 12, 0.01, 0.20), 13)
+      and not fi.snap_cliff(_sc_u("RB", 5, 12, 0.01, 0.19), 13))
+check("snap_cliff: role was never real (low prior average) never fires",
+      not fi.snap_cliff(_sc_u("RB", 8, 12, 0.01, 0.10), 13))
+check("snap_cliff: fewer than 3 snap games (no baseline) never fires",
+      not fi.snap_cliff(_sc_u("RB", 2, 12, 0.01, 0.50), 13))
+check("snap_cliff: stale last game (3+ weeks ago, past one bye) never "
+      "fires",
+      not fi.snap_cliff(_sc_u("RB", 10, 10, 0.01, 0.36), 13))
+check("snap_cliff: K/DEF never trip (no usage rows for them)",
+      not fi.snap_cliff(_sc_u("K", 10, 12, 0.01, 0.36), 13)
+      and not fi.snap_cliff(_sc_u("DEF", 10, 12, 0.01, 0.36), 13))
+check("snap_cliff: missing prev_snap/snap_n (old rows) fails the gate, "
+      "never crashes",
+      not fi.snap_cliff({"pos": "RB", "last_week": 12, "last_snap": 0.01},
+                        13))
+check("snap_cliff: empty/None usage -> False, never a crash",
+      not fi.snap_cliff({}, 13) and not fi.snap_cliff(None, 13))
+check("snap_cliff: thresholds exposed as module constants",
+      fi.SNAP_CLIFF_LAST == 0.05 and fi.SNAP_CLIFF_PRIOR == 0.20
+      and fi.SNAP_CLIFF_MIN_SNAPS == 3)
+check("snap_cliff: one call site in the suggestion loop (veto + "
+      "skip-count note, same shape as the HURT veto)",
+      _src.count("snap_cliff(") == 1
+      and "_cliff_skipped += 1" in _src
+      and "snap-collapsed FA(s) skipped" in _src,
+      f"count={_src.count('snap_cliff(')}")
 
 # ---------------- NF-01: waiver priority cost model ----------------
 _fake_rosters = [
@@ -2963,7 +3068,16 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
             _nvp_rr = fi.nflverse_paths(keys=("stats", "snaps"))
             _usg_rr = fi.load_usage(_nvp_rr["stats"], _nvp_rr["snaps"])
             _bad_rr = []
-            for _e_rr in _rr_ln.split("priced in): ", 1)[1].split("; "):
+            # 2026-12-01: entries are "; "-separated, but so is the inside
+            # of a [CLAIM — clears ...; burns #N] tag — a plain split("; ")
+            # cut Dulcich's entry in two and the pin failed on the phantom
+            # "burns #11][P- brutal]" piece while the board line was
+            # correct. Split only on "; " followed by a new entry start
+            # (Name (POS,TEAM)); a tag's "; " never looks like that.
+            _rr_entries = re.split(
+                r"; (?=[A-Za-z][A-Za-z'.\- ]+ \([A-Z]+,[A-Z]+\))",
+                _rr_ln.split("priced in): ", 1)[1])
+            for _e_rr in _rr_entries:
                 _m_rr = re.match(
                     r"^(.+?) \(([A-Z]+),([A-Z]+)\) (\d+) touches, "
                     r"([\d.]+) PPR W(\d+)", _e_rr)
@@ -3003,6 +3117,53 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
                   not _bad_rr, "; ".join(_bad_rr))
         except Exception as _e_rr:  # noqa: BLE001 - guarded live check: SKIP
             print(f"  SKIP rising-role live pin ({tag}): {_e_rr}")
+    # Snap-cliff live pin (2026-12-01 Dobbins lesson): no suggested ADD may
+    # be a player whose last-game role collapsed — the veto must hold on
+    # the live boards, not just in unit fixtures. Guarded: resolves each
+    # ADD name to a Sleeper id via the display-name map (a name shared by
+    # two players is skipped, never guessed); K/DEF have no usage rows
+    # and never trip. Vacuous when a board suggests no moves.
+    try:
+        _wk_msc = re.search(r"NFL Week (\d+)", out)
+        _wk_sc = int(_wk_msc.group(1)) if _wk_msc else None
+        if _wk_sc is None:
+            raise ValueError("no NFL week in board header")
+        _pl_sc = json.load(open(os.path.expanduser(
+            "~/workspace/sleeper/players.json")))
+        _nm2sid_sc = {}
+        _nm2dup_sc = set()
+        for _sid_sc, _p_sc in _pl_sc.items():
+            if isinstance(_p_sc, dict) and _p_sc.get("full_name"):
+                _dn_sc = fi.def_display_name(str(_sid_sc), _pl_sc)
+                if _dn_sc in _nm2sid_sc:
+                    _nm2dup_sc.add(_dn_sc)
+                _nm2sid_sc[_dn_sc] = str(_sid_sc)
+        _nvp_sc = fi.nflverse_paths(keys=("stats", "snaps"))
+        _usg_sc = fi.load_usage(_nvp_sc["stats"], _nvp_sc["snaps"])
+        _bad_sc = []
+        for _ln_sc in _suggested_moves_of(out):
+            _m_sc = re.match(r"  ADD (.+?) \(([A-Z]+),", _ln_sc)
+            if not _m_sc:
+                continue
+            _nm_sc, _pos_sc = _m_sc.groups()
+            if _nm_sc in _nm2dup_sc:
+                continue  # ambiguous name — never guess the id
+            _sid_sc = _nm2sid_sc.get(_nm_sc)
+            if not _sid_sc:
+                continue  # team-named K/DEF unit; usage has no row
+            _p_sc = _pl_sc.get(_sid_sc, {}) or {}
+            _nk_sc = (tb.norm_name(_p_sc.get("full_name")),
+                      _p_sc.get("team"), _p_sc.get("position"))
+            _u_sc = _usg_sc.get(_nk_sc)
+            if _u_sc and fi.snap_cliff(_u_sc, _wk_sc):
+                _bad_sc.append(
+                    f"{_nm_sc}: snap-collapsed "
+                    f"(last {_u_sc.get('last_snap')}, "
+                    f"prev {_u_sc.get('prev_snap')})")
+        check(f"{tag}: no suggested ADD is snap-collapsed (Dobbins lesson)",
+              not _bad_sc, "; ".join(_bad_sc))
+    except Exception as _e_sc:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP snap-cliff live pin ({tag}): {_e_sc}")
     # #29: YOUR ROSTER prints K and DEF lines (a rostered DEF must never
     # read as missing), and a DEF never renders as a bare "SF"-style
     # abbrev — that readout surfaced as "DEF: empty" in chat 2026-10-06.
