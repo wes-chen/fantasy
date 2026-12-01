@@ -164,7 +164,10 @@ def load_usage(stats_gz, snaps_csv):
 
     Returns {nkey: dict} with nkey=(norm_name, team, pos); team = most
     recent week seen. Fields: games, targets, target_share, air_yards_share,
-    wopr, carries, tds, pts (PPR), offense_pct (avg), team.
+    wopr, carries, tds, pts (PPR), offense_pct (avg), team, last_week,
+    last_touches, last_snap, last_pts, prev_snap (avg snap share over the
+    games before the most recent one — the snap-cliff baseline), snap_n
+    (games of snap history).
     """
     agg = {}
 
@@ -242,6 +245,11 @@ def load_usage(stats_gz, snaps_csv):
     out = {}
     for k, a in agg.items():
         g = max(a["games"], 1)
+        # Prior-game snap average: the snap-cliff baseline. snap_sum
+        # includes the most recent game's row, so subtract last_snap and
+        # divide by the remaining rows; <2 snap games means no baseline.
+        _prev = ((a["snap_sum"] - a["last_snap"]) / (a["snap_n"] - 1)
+                 if a["snap_n"] >= 2 else 0.0)
         out[k] = {
             "name": a["name"], "pos": a["pos"], "team": a["team"],
             "games": a["games"],
@@ -258,6 +266,8 @@ def load_usage(stats_gz, snaps_csv):
             "last_touches": a["last_touches"],
             "last_snap": round(a["last_snap"], 2),
             "last_pts": round(a["last_pts"], 1),
+            "prev_snap": round(_prev, 2),
+            "snap_n": a["snap_n"],
         }
     return out
 
@@ -360,6 +370,44 @@ def recent_role_shield(usage, nfl_week, max_weeks_ago=RECENT_ROLE_WEEKS_AGO):
            (u.get("last_snap") or 0) >= RECENT_ROLE_SNAP:
             out.add(nkey)
     return out
+
+# Snap-cliff avoid (2026-11-24 Dobbins lesson, second half): a free agent
+# whose last-game snap share collapsed while his earlier role was real is
+# a stale-value trap, not a find — Dobbins sat at FC 168 with snaps
+# 36% -> 1% after Coleman took the Denver job, and the board suggested
+# ADD Dobbins. A cliff is last-game snaps <= 5% after a >= 20% prior-game
+# average, with >= 3 games of snap history (last + 2 prior) and the game
+# within 2 weeks (one bye). A bench player who never had a role (low
+# prior average) or a one-game cameo (no history) never trips it. A
+# mid-game injury exit can trip it too, but the HURT veto already excludes
+# those players from suggestions, so the cliff only bites healthy
+# role-losers. QBs included: a benched starter reads the same way
+# (Winston/Mariota/Shedeur all trip it on the W13 scan).
+SNAP_CLIFF_LAST = 0.05    # last-game offensive snap share at/below this
+SNAP_CLIFF_PRIOR = 0.20   # prior-game average snap share at/above this
+SNAP_CLIFF_MIN_SNAPS = 3  # games of snap history (last + 2 prior)
+
+
+def snap_cliff(u, nfl_week, max_weeks_ago=RECENT_ROLE_WEEKS_AGO):
+    """True when a usage row shows a collapsed last-game role (G1 add-on).
+
+    Mirror of recent_role_shield's window and games floor, inverted: the
+    role was real (prior-game snap average >= SNAP_CLIFF_PRIOR over
+    >= SNAP_CLIFF_MIN_SNAPS games) and the most recent game lost it
+    (last_snap <= SNAP_CLIFF_LAST). Missing prev_snap/snap_n (rows built
+    before the fields existed) read as 0 and fail the gate — never a
+    crash, never a guess. K/DEF have no usage rows, so they never trip.
+    """
+    if not u:
+        return False
+    if u.get("pos") not in ("QB", "RB", "WR", "TE"):
+        return False
+    if (u.get("snap_n") or 0) < SNAP_CLIFF_MIN_SNAPS:
+        return False
+    if (u.get("last_week") or 0) < nfl_week - max_weeks_ago:
+        return False
+    return ((u.get("last_snap") or 0) <= SNAP_CLIFF_LAST
+            and (u.get("prev_snap") or 0) >= SNAP_CLIFF_PRIOR)
 
 # ---------------------------------------------------------------- G2 manager trade profiles
 
