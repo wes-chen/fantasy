@@ -2909,6 +2909,8 @@ def main():
 
     sug = []
     _claimed_skipped = 0  # pending-claim registry: never re-recommend an ADD
+    _cliff_skipped = 0  # snap-cliff veto (2026-12-01 Dobbins lesson): never
+    # suggest adding a top FA whose last-game role collapsed
     for pos in WPOS:
         if not fa_by_pos.get(pos):
             continue
@@ -3003,6 +3005,19 @@ def main():
         fav, fan, fainj, fapid = fa_by_pos[pos][0]
         if fav <= 0 or fainj in HURT:
             continue  # never suggest adding an injured player
+        # 2026-12-01 snap-cliff avoid (Dobbins lesson, second half): a top
+        # FA whose last-game snap share collapsed after a real role
+        # (fi.snap_cliff: last <= 5%, prior-game avg >= 20%) is a
+        # stale-value trap — the value feed hasn't repriced the lost job.
+        # Same shape as the HURT veto above: skip the position, don't fall
+        # through to the next FA (the engine only ever prices the top FA
+        # per position). Exact-nkey lookup only — an LA/LAR-style team
+        # mismatch fails open (no veto) rather than attaching another
+        # team's snaps; K/DEF have no usage rows and never trip.
+        _u_cliff = nfl_usage.get(nkey_of_pid(fapid)) if nfl_usage else None
+        if _u_cliff and fi.snap_cliff(_u_cliff, nfl_week):
+            _cliff_skipped += 1
+            continue
         if fapid in claims:
             # pending-claim registry (Oct 13-16 Chase lesson): he already
             # filed for this player — never re-recommend the ADD.
@@ -3058,6 +3073,9 @@ def main():
     if _claimed_skipped:
         print(f"  ({_claimed_skipped} claim-pending player(s) skipped: "
               f"already claimed)")
+    if _cliff_skipped:
+        print(f"  ({_cliff_skipped} snap-collapsed FA(s) skipped: role "
+              f"gone last game)")
     if not sug:
         print("  (no FA beats your droppable bench)")
     print("  roster-clog audit (G8: bench by contingent value, low = droppable):")
