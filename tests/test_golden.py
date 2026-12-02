@@ -1421,6 +1421,46 @@ def _sc_u(pos, snap_n, last_week, last_snap, prev_snap):
     return {"pos": pos, "snap_n": snap_n, "last_week": last_week,
             "last_snap": last_snap, "prev_snap": prev_snap}
 
+
+def _inj_name_map(pdb):
+    """Name -> Sleeper injury designation, collisions dropped.
+
+    206 full_names collide in the players DB (2026-12-02: Antonio
+    Williams WR WAS Questionable vs teamless RB, no designation). A
+    plain {name: status} comprehension keeps whichever entry iterates
+    last — the teamless RB won — so the [!STATUS] pins read want=[]
+    while the board (id-keyed) correctly prints [!Questionable]. A name
+    that maps to 2+ players cannot be verified by name alone — same
+    rule as the top-FA CLAIM pin's _nm2pidcl — so colliding names are
+    dropped from the map and count as unresolvable in the pin, never as
+    a failure.
+    """
+    _seen, _dup = {}, set()
+    for _pp in pdb.values():
+        if not isinstance(_pp, dict) or not _pp.get("full_name"):
+            continue
+        _nm = _pp["full_name"]
+        if _nm in _seen:
+            _dup.add(_nm)
+        _seen[_nm] = _pp.get("injury_status") or ""
+    for _nm in _dup:
+        _seen.pop(_nm, None)
+    return _seen
+
+
+check("inj_name_map: colliding name is dropped, never guessed",
+      _inj_name_map({"1": {"full_name": "Antonio Williams",
+                           "injury_status": "Questionable"},
+                     "2": {"full_name": "Antonio Williams",
+                           "injury_status": ""},
+                     "3": {"full_name": "Solo Player",
+                           "injury_status": "Out"}})
+      == {"Solo Player": "Out"})
+check("inj_name_map: live DB drops Antonio Williams (WR WAS vs "
+      "teamless RB collision)",
+      "Antonio Williams" not in _inj_name_map(json.load(open(
+          os.path.expanduser("~/workspace/sleeper/players.json")))))
+
 check("snap_cliff: Dobbins live case fires (last 0.01, prior 0.36, "
       "10 snap games, W11 at nfl_week 13)",
       fi.snap_cliff(_sc_u("RB", 10, 11, 0.01, 0.36), 13))
@@ -1451,12 +1491,54 @@ check("snap_cliff: empty/None usage -> False, never a crash",
 check("snap_cliff: thresholds exposed as module constants",
       fi.SNAP_CLIFF_LAST == 0.05 and fi.SNAP_CLIFF_PRIOR == 0.20
       and fi.SNAP_CLIFF_MIN_SNAPS == 3)
-check("snap_cliff: one call site in the suggestion loop (veto + "
+check("snap_cliff: one call site, inside pick_waiver_candidate (veto + "
       "skip-count note, same shape as the HURT veto)",
       _src.count("snap_cliff(") == 1
-      and "_cliff_skipped += 1" in _src
+      and "_cliff_skipped += _n_cliff" in _src
       and "snap-collapsed FA(s) skipped" in _src,
       f"count={_src.count('snap_cliff(')}")
+
+# pick_waiver_candidate (2026-12-02 fall-through): first candidate
+# passing every veto, in value order. Fixture key_of is identity on
+# the sid, so usage rows are keyed by sid directly.
+def _pwc(cands, claims=frozenset(), usage=None, week=13):
+    return tb.pick_waiver_candidate(cands, claims, usage,
+                                    lambda pid: pid, week)
+
+
+_PWC_TOP = (300, "Top Healthy", "", "p1")
+_PWC_HURT = (500, "Top Hurt", "IR", "p2")
+_PWC_CLIFF = (400, "Top Collapsed", "", "p3")
+_PWC_CLAIMED = (350, "Top Claimed", "", "p4")
+_PWC_SECOND = (200, "Second Healthy", "", "p5")
+_PWC_CLIFF_USAGE = {"p3": _sc_u("WR", 5, 12, 0.01, 0.36)}
+check("pick_waiver_candidate: healthy top FA returned, counts zero",
+      _pwc([_PWC_TOP, _PWC_SECOND]) == (_PWC_TOP, 0, 0))
+check("pick_waiver_candidate: HURT top falls through to healthy #2 "
+      "(A.J. Brown -> Aiyuk shape)",
+      _pwc([_PWC_HURT, _PWC_SECOND]) == (_PWC_SECOND, 0, 0))
+check("pick_waiver_candidate: snap-collapsed top falls through, "
+      "cliff counted",
+      _pwc([_PWC_CLIFF, _PWC_SECOND], usage=_PWC_CLIFF_USAGE)
+      == (_PWC_SECOND, 1, 0))
+check("pick_waiver_candidate: claim-pending top falls through, "
+      "claim counted",
+      _pwc([_PWC_CLAIMED, _PWC_SECOND], claims={"p4"})
+      == (_PWC_SECOND, 0, 1))
+check("pick_waiver_candidate: all blocked -> None, counts stack",
+      _pwc([_PWC_HURT, _PWC_CLIFF, _PWC_CLAIMED], claims={"p4"},
+           usage=_PWC_CLIFF_USAGE) == (None, 1, 1))
+check("pick_waiver_candidate: zero-value list -> None, never a "
+      "suggestion",
+      _pwc([(0, "Zero", "", "p9")]) == (None, 0, 0))
+check("pick_waiver_candidate: empty/None candidates -> None",
+      _pwc([]) == (None, 0, 0) and _pwc(None) == (None, 0, 0))
+check("pick_waiver_candidate: usage None fails open (no cliff veto)",
+      _pwc([_PWC_CLIFF, _PWC_SECOND], usage=None) == (_PWC_CLIFF, 0, 0))
+check("pick_waiver_candidate: one call site in the suggestion loop",
+      _src.count("pick_waiver_candidate(") == 2
+      and "def pick_waiver_candidate(" in _src,
+      f"count={_src.count('pick_waiver_candidate(')}")
 
 # ---------------- NF-01: waiver priority cost model ----------------
 _fake_rosters = [
@@ -3164,6 +3246,77 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
               not _bad_sc, "; ".join(_bad_sc))
     except Exception as _e_sc:  # noqa: BLE001 - guarded live check: SKIP
         print(f"  SKIP snap-cliff live pin ({tag}): {_e_sc}")
+    # Fall-through live pins (2026-12-02): the suggestion loop now
+    # prices the first candidate passing every veto, not just the top
+    # FA — so no suggested ADD may be HURT or claim-pending (the vetoes
+    # must hold on the live boards, not just in unit fixtures), and a
+    # blocked top FA with a live suggestion at its position must yield a
+    # different player. Guarded: name resolution skips ambiguous names,
+    # never guesses; the firing pin is vacuous when no position has a
+    # HURT top FA and a suggestion at once.
+    try:
+        _pl_ft = json.load(open(os.path.expanduser(
+            "~/workspace/sleeper/players.json")))
+        _nm2sid_ft = {}
+        _nm2dup_ft = set()
+        for _sid_ft, _p_ft in _pl_ft.items():
+            if isinstance(_p_ft, dict) and _p_ft.get("full_name"):
+                _dn_ft = fi.def_display_name(str(_sid_ft), _pl_ft)
+                if _dn_ft in _nm2sid_ft:
+                    _nm2dup_ft.add(_dn_ft)
+                _nm2sid_ft[_dn_ft] = str(_sid_ft)
+        _claims_ft = set(tb.load_pending_claims(
+            os.path.join(SKILL, "pending_claims.md"), tag))
+        _bad_ft = []
+        for _ln_ft in _suggested_moves_of(out):
+            _m_ft = re.match(r"  ADD (.+?) \(([A-Z]+),", _ln_ft)
+            if not _m_ft:
+                continue
+            _nm_ft, _pos_ft = _m_ft.groups()
+            if _nm_ft in _nm2dup_ft:
+                continue  # ambiguous name — never guess the id
+            _sid_ft = _nm2sid_ft.get(_nm_ft)
+            if not _sid_ft:
+                continue  # team-named K/DEF unit; no Sleeper row
+            _inj_ft = (_pl_ft.get(_sid_ft, {}) or {}).get(
+                "injury_status") or ""
+            if _inj_ft in tb.HURT:
+                _bad_ft.append(f"{_nm_ft}: suggested ADD is {_inj_ft}")
+            if _sid_ft in _claims_ft:
+                _bad_ft.append(f"{_nm_ft}: suggested ADD is "
+                               f"claim-pending")
+        check(f"{tag}: no suggested ADD is HURT or claim-pending "
+              f"(fall-through vetoes)",
+              not _bad_ft, "; ".join(_bad_ft))
+    except Exception as _e_ft:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP fall-through veto live pin ({tag}): {_e_ft}")
+    try:
+        _fire_ft = []
+        for _ln_ft in out.splitlines():
+            _mt_ft = re.match(r"  top FA (QB|RB|WR|TE): (.*)$", _ln_ft)
+            if not _mt_ft:
+                continue
+            _pos_ft, _segs_ft = _mt_ft.groups()
+            _first_ft = _segs_ft.split(", ")[0]
+            _top_nm_ft = _first_ft.split("(")[0].strip()
+            if not re.search(r"\[!(Out|IR|Doubtful|Suspended)\]",
+                             _first_ft):
+                continue  # top FA not blocked — nothing to fall through
+            _adds_ft = [re.match(r"  ADD (.+?) \(([A-Z]+),", _ln).group(1)
+                        for _ln in _suggested_moves_of(out)
+                        if re.match(r"  ADD (.+?) \(([A-Z]+),",
+                                    _ln).group(2) == _pos_ft]
+            if _adds_ft and _top_nm_ft not in _adds_ft:
+                _fire_ft.append(f"{_pos_ft}: top {_top_nm_ft} blocked, "
+                                f"suggested {_adds_ft[0]}")
+        if _fire_ft:
+            check(f"{tag}: fall-through fires on live board",
+                  len(_fire_ft) > 0, "; ".join(_fire_ft))
+        else:
+            print(f"  (fall-through firing pin {tag}: no HURT top FA "
+                  f"with a suggestion — vacuous)")
+    except Exception as _e_ft2:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP fall-through firing pin ({tag}): {_e_ft2}")
     # #29: YOUR ROSTER prints K and DEF lines (a rostered DEF must never
     # read as missing), and a DEF never renders as a bare "SF"-style
     # abbrev — that readout surfaced as "DEF: empty" in chat 2026-10-06.
@@ -3491,9 +3644,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     try:
         _pdb_it = json.load(open(os.path.expanduser(
             "~/workspace/sleeper/players.json")))
-        _inj_by_name = {_pp["full_name"]: (_pp.get("injury_status") or "")
-                        for _pp in _pdb_it.values()
-                        if isinstance(_pp, dict) and _pp.get("full_name")}
+        _inj_by_name = _inj_name_map(_pdb_it)
         _badit, _checkedit, _skippedit = [], 0, 0
         for _ln in out.splitlines():
             if "you get" not in _ln or "[lineup" not in _ln:
@@ -3532,9 +3683,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     try:
         _pdb_rh = json.load(open(os.path.expanduser(
             "~/workspace/sleeper/players.json")))
-        _inj_rh = {_pp["full_name"]: (_pp.get("injury_status") or "")
-                   for _pp in _pdb_rh.values()
-                   if isinstance(_pp, dict) and _pp.get("full_name")}
+        _inj_rh = _inj_name_map(_pdb_rh)
         _badrh, _checkedrh, _skippedrh = [], 0, 0
         for _ln in _ros29.splitlines():
             _mpos = re.match(r"  (QB|RB|WR|TE|K|DEF): (.*)$", _ln)
@@ -3587,9 +3736,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     try:
         _pdb_g1 = json.load(open(os.path.expanduser(
             "~/workspace/sleeper/players.json")))
-        _inj_g1 = {_pp["full_name"]: (_pp.get("injury_status") or "")
-                   for _pp in _pdb_g1.values()
-                   if isinstance(_pp, dict) and _pp.get("full_name")}
+        _inj_g1 = _inj_name_map(_pdb_g1)
         _radar_sec = out.split(
             "=== USAGE-GAP RADAR (G1: nflverse usage vs fantasy "
             "output) ===")[1].split("===")[0]
@@ -3627,9 +3774,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     try:
         _pdb_g8 = json.load(open(os.path.expanduser(
             "~/workspace/sleeper/players.json")))
-        _inj_g8 = {_pp["full_name"]: (_pp.get("injury_status") or "")
-                   for _pp in _pdb_g8.values()
-                   if isinstance(_pp, dict) and _pp.get("full_name")}
+        _inj_g8 = _inj_name_map(_pdb_g8)
         _badg8, _checkedg8, _skippedg8 = [], 0, 0
         _g8sec2 = out.split(
             "roster-clog audit (G8")[1].split("===")[0]
