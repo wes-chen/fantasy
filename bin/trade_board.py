@@ -1404,6 +1404,46 @@ def kdef_keeper(units, kdef_fp):
     return min(units, key=_rank)
 
 
+def pick_waiver_candidate(cands, claims, usage, key_of, nfl_week):
+    """First waiver ADD candidate at a position that passes every veto.
+
+    cands: fa_by_pos[pos] in value order (desc). The old suggestion loop
+    priced only [0] and skipped the whole position when the top FA was
+    hurt, snap-collapsed, or claim-pending — hiding the #2 (2026-12-02:
+    WR A.J. Brown IR blocked Brandon Aiyuk 249, +249/30d, healthy).
+    The K/DEF branch already picks the top healthy FA; this is the same
+    shape for QB/RB/WR/TE. key_of maps a Sleeper id to its usage key
+    (the board passes nkey_of_pid — exact-nkey lookup only, so an
+    LA/LAR-style team mismatch fails open with no veto rather than
+    attaching another team's snaps). Returns (candidate, n_cliff,
+    n_claimed) — the veto counts feed the skip notes — or (None,
+    n_cliff, n_claimed) when every candidate is blocked. Value <= 0
+    never qualifies; HURT skips are silent, like the old veto (only
+    cliff/claim skips are counted, for the notes).
+    """
+    n_cliff = 0
+    n_claimed = 0
+    for v, n, inj, pid_s in cands or []:
+        if v <= 0 or inj in HURT:
+            continue  # never suggest adding an injured player
+        u = usage.get(key_of(pid_s)) if usage else None
+        if u and fi.snap_cliff(u, nfl_week):
+            # 2026-12-01 snap-cliff avoid (Dobbins lesson): a top FA
+            # whose last-game snap share collapsed after a real role is
+            # a stale-value trap — the value feed hasn't repriced the
+            # lost job. Same shape as the HURT veto; the player still
+            # shows on the top-FA lines, just never as a suggested ADD.
+            n_cliff += 1
+            continue
+        if pid_s in claims:
+            # pending-claim registry (Oct 13-16 Chase lesson): he
+            # already filed for this player — never re-recommend the ADD.
+            n_claimed += 1
+            continue
+        return (v, n, inj, pid_s), n_cliff, n_claimed
+    return None, n_cliff, n_claimed
+
+
 def duplicate_kdef_drops(units, kdef_fp, players, kdef_byes, nfl_week,
                          lineup_ids=None):
     """Duplicate K/DEF units that are safe to name as drops for a
@@ -3002,27 +3042,19 @@ def main():
                                     attach_plan_note(_ln, _fapid, cur["id"],
                                                      plans)))
             continue
-        fav, fan, fainj, fapid = fa_by_pos[pos][0]
-        if fav <= 0 or fainj in HURT:
-            continue  # never suggest adding an injured player
-        # 2026-12-01 snap-cliff avoid (Dobbins lesson, second half): a top
-        # FA whose last-game snap share collapsed after a real role
-        # (fi.snap_cliff: last <= 5%, prior-game avg >= 20%) is a
-        # stale-value trap — the value feed hasn't repriced the lost job.
-        # Same shape as the HURT veto above: skip the position, don't fall
-        # through to the next FA (the engine only ever prices the top FA
-        # per position). Exact-nkey lookup only — an LA/LAR-style team
-        # mismatch fails open (no veto) rather than attaching another
-        # team's snaps; K/DEF have no usage rows and never trip.
-        _u_cliff = nfl_usage.get(nkey_of_pid(fapid)) if nfl_usage else None
-        if _u_cliff and fi.snap_cliff(_u_cliff, nfl_week):
-            _cliff_skipped += 1
+        # 2026-12-02 fall-through: the top FA is often blocked (HURT /
+        # snap-collapsed / claim-pending) while the #2 is a live add —
+        # A.J. Brown IR hid Brandon Aiyuk (249, +249/30d) at WR today.
+        # pick_waiver_candidate returns the first candidate that passes
+        # every veto (same vetoes, same order); skip counts feed the
+        # notes below.
+        _cand, _n_cliff, _n_claimed = pick_waiver_candidate(
+            fa_by_pos[pos], claims, nfl_usage, nkey_of_pid, nfl_week)
+        _cliff_skipped += _n_cliff
+        _claimed_skipped += _n_claimed
+        if _cand is None:
             continue
-        if fapid in claims:
-            # pending-claim registry (Oct 13-16 Chase lesson): he already
-            # filed for this player — never re-recommend the ADD.
-            _claimed_skipped += 1
-            continue
+        fav, fan, fainj, fapid = _cand
         for b in _drop_pool:
             _dv = b.get("dval", b["val"])
             if fav > _dv * CHURN_THRESHOLD:
