@@ -737,11 +737,10 @@ history and the game within 2 weeks (one bye) — the mirror of the
 recent-role shield's window, inverted. QBs included (a benched starter
 reads the same way); K/DEF have no usage rows and never trip. A bench
 player who never had a role (low prior average) or a one-game cameo (no
-history) never trips it. The call site in the waiver suggestion loop
-skips a snap-collapsed top FA outright — same shape as the HURT veto,
-no fall-through to the next FA, since the engine only ever prices the
-top FA per position — counts the skip and prints
-`(N snap-collapsed FA(s) skipped: role gone last game)`. The player
+history) never trips it. The call site is `tb.pick_waiver_candidate()`
+(2026-12-02 fall-through): a snap-collapsed top FA is skipped and the
+next FA at the position is priced instead — same shape as the HURT veto,
+with a skip-count note. The player
 still shows on the top-FA lines, just never as a suggested ADD. Lookup
 is by exact nkey only; an LA/LAR-style team mismatch fails open (no
 veto) rather than attaching another team's snaps.
@@ -772,3 +771,38 @@ drop cooldown); burns #11]` tag and failed on the phantom
 now splits only on "; " followed by a new entry start (`Name
 (POS,TEAM)` lookahead), with a unit check on the Dulcich line. The
 engine was not at fault; the pin was.
+
+## Waiver fall-through to the next FA (2026-12-02)
+
+The old suggestion loop priced only the top FA per position (QB/RB/WR/
+TE) and skipped the whole position when that player was HURT,
+snap-collapsed, or claim-pending — hiding the #2. Live case: A.J.
+Brown (767, IR) sat atop snapusa's WR wire while Brandon Aiyuk (249,
++249/30d, healthy) was a real add the board never named. `tb.pick_
+waiver_candidate(cands, claims, usage, key_of, nfl_week)` returns the
+first candidate in value order passing every veto (value > 0, not HURT,
+not snap-collapsed, not claim-pending) with the skip counts, or (None,
+counts) when all are blocked — the same shape the K/DEF branch already
+used for its top-healthy-FA pick. The churn gate still applies per
+candidate, so a weak #2 can't surface on a thin edge; HURT skips stay
+silent (no note), cliff/claim skips keep their count notes. Live effect
+today: snapusa suggests ADD Aiyuk (WR) and ADD Kaleb Johnson (RB, 19 —
+McGowan/Henderson/Dobbins all HURT above him), both vs the same
+cheapest drop; WW unchanged.
+
+Baseline note: the Dec 2 suite run was RED before this change on three
+[!STATUS] pins — the name-keyed designation map kept whichever of two
+same-named players iterated last, so Antonio Williams (WR WAS,
+Questionable) read as the teamless RB's empty designation while the
+board (id-keyed) correctly printed [!Questionable]. The pins now build
+the map through `_inj_name_map()`, which drops colliding names (same
+rule as the top-FA CLAIM pin's `_nm2pidcl`): a name that maps to 2+
+players counts as unresolvable, never as a failure. Engine was not at
+fault; the pins were.
+
+Golden tests: `pick_waiver_candidate` fixture checks (healthy top;
+HURT/cliff/claim top falls to #2 with counts; all blocked -> None;
+zero-value/empty/None -> None; usage None fails open; one-call-site
+pin); live pins per league (no suggested ADD is HURT or claim-pending;
+fall-through firing pin — vacuous when no position has a HURT top FA
+and a suggestion at once).
