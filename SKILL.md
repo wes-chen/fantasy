@@ -125,7 +125,10 @@ teamless players are excluded)
 and the suggestion engine never names a snap-collapsed top FA as an ADD
 (2026-12-01 — last game ≤5% snaps after a ≥20% prior-game average; the
 Dobbins half of the Nov 24 lesson, the value feed hadn't repriced the
-lost job) and streams only decisive upgrades: a top-12 ROS
+lost job) and falls through to the next FA at the position when the top
+FA is blocked — hurt, snap-collapsed, or claim-pending (2026-12-02 —
+A.J. Brown IR hid Brandon Aiyuk 249 at WR; the K/DEF branch already
+picked the top healthy FA this way) and streams only decisive upgrades: a top-12 ROS
 unit 8+ ranks better than his current one — "current" is the keeper,
 the best-ranked unit on the roster, not whichever unit is listed first
 (2026-11-16: K/DEF carry no FantasyCalc value, so roster order used to
