@@ -1552,6 +1552,46 @@ def proposals_suppressed(nfl_week, trade_dl):
         return False
 
 
+def this_week_lineup_ids(bypos, eff_slots, flex_slots, bye_of, inj_of,
+                         nfl_week):
+    """This week's starting lineup, by FantasyCalc redraft value.
+
+    Same slot-fill as the projected (ROS) lineup in main()'s
+    lineup_ids() — base slots first, then flex with the best remaining
+    RB/WR/TE — but only over players eligible to score THIS week: not
+    flagged Out/IR/Doubtful/Suspended and not on bye this week
+    (FantasyPros bye). Questionable is eligible — playable, and the
+    roster/radar lines already carry [!Questionable] for it.
+
+    bypos: {pos: [{id, name, pos, val, ...}]}; eff_slots: {pos: n};
+    flex_slots: int; bye_of: sid -> bye week (None when unknown — the
+    player is eligible, so a missing FantasyPros feed degrades to the
+    injury filter only); inj_of: sid -> Sleeper injury designation
+    ("" when healthy). Returns the starter dicts in slot-fill order.
+    The 2026-12-01 Ty Johnson case: a ROS bench player can still be
+    this week's starter when a ROS starter is on bye or hurt, and the
+    old drop pool named him as a waiver DROP — costing a starting slot
+    this week for a ROS upgrade. The call site protects this week's
+    starters from the drop pool (and the G8 DROP CANDIDATES)."""
+    eligible = {}
+    for pos, lst in (bypos or {}).items():
+        if pos not in eff_slots:
+            continue
+        eligible[pos] = [x for x in (lst or [])
+                         if (inj_of(str(x["id"])) or "") not in HURT
+                         and bye_of(str(x["id"])) != nfl_week]
+    used, starters = set(), []
+    for pos in ("QB", "RB", "WR", "TE"):
+        for x in sorted(eligible.get(pos, []),
+                        key=lambda x: -x["val"])[:eff_slots[pos]]:
+            used.add(x["id"])
+            starters.append(x)
+    pool = [x for pos in ("RB", "WR", "TE") for x in eligible.get(pos, [])
+            if x["id"] not in used]
+    pool.sort(key=lambda x: -x["val"])
+    return starters + pool[:flex_slots]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--league", required=True)
@@ -2892,6 +2932,26 @@ def main():
     # safe drop even when his season average and FC value are ~zero
     # (2026-10-19 Perine post-mortem).
     # K/DEF keep their own pool (G6 is RB-only, G1 never flags K/DEF).
+    # 2026-12-03: week-aware drop protection — a ROS bench player can
+    # still be THIS week's starter when a ROS starter is on bye or hurt
+    # (Dec 1: Ty Johnson was the W13 RB2 only because Henry/Jeanty were
+    # on bye, and the board named him as a waiver DROP). This week's
+    # starters are protected from the drop pool, so no suggested move,
+    # stash move, or G8 DROP CANDIDATE costs a starting slot this week.
+    # The ADD at the same position would refill the slot in theory, but
+    # the pool is shared across positions and the ADD may himself be on
+    # bye — protect first; the next-cheapest drop is the safe spend.
+    # ROS starters are excluded: they were never droppable bench, and
+    # this set is only the bench players who start this week.
+    try:
+        _tw_lineup = this_week_lineup_ids(
+            me["bypos"], eff_slots, flex_slots,
+            lambda sid: (fp.get(str(sid)) or (None,))[0],
+            _inj_of, nfl_week)
+        _tw_starters = {str(x["id"]) for x in _tw_lineup
+                        if str(x["id"]) not in my_lineup_ids}
+    except Exception:  # noqa: BLE001 — degrade to no week protection
+        _tw_starters = set()
     try:
         _prot = {b["sid"] for h in hm_cache for b in h["backups"]
                  if b.get("status") == "mine" and b.get("sid")}
@@ -2909,6 +2969,9 @@ def main():
         # never a waiver DROP — same protection as on-block, same set,
         # so the suggested moves and the clog audit below still agree.
         _prot |= set(holds)
+        # 2026-12-03: this week's starters (bye/injury cover) — same set,
+        # same agreement with the clog audit below.
+        _prot |= _tw_starters
     except Exception:  # noqa: BLE001 — degrade to the old legal-only pool
         _prot = set()
     # 2026-11-15: a duplicate K/DEF is the cheapest drop on the roster,
@@ -3108,6 +3171,12 @@ def main():
     if _cliff_skipped:
         print(f"  ({_cliff_skipped} snap-collapsed FA(s) skipped: role "
               f"gone last game)")
+    if _tw_starters:
+        _tw_names = ", ".join(pname(s) for s in sorted(
+            _tw_starters, key=lambda s: pname(s)))
+        print(f"  ({len(_tw_starters)} this-week starter(s) protected "
+              f"from DROP: {_tw_names} — they start this week on "
+              f"bye/injury cover)")
     if not sug:
         print("  (no FA beats your droppable bench)")
     print("  roster-clog audit (G8: bench by contingent value, low = droppable):")
@@ -3138,13 +3207,14 @@ def main():
             _ball, handcuff_of=_hcuff, ahead_out=_ahead,
             rising={s: True for s in (buy_low_sids | recent_sids)},
             onblock=set(onblock) | set(holds),
-            droppable_unpriced=_dup_kdef)
+            droppable_unpriced=_dup_kdef, this_week=_tw_starters)
         for _r in _ranked[:6]:
             _tags = ("[handcuff]" if _r["sid"] in _hcuff else "") + \
                     ("[ahead-out]" if _r["sid"] in _ahead else "") + \
                     ("[rising]" if _r["sid"] in buy_low_sids else "") + \
                     ("[recent-role]" if _r["sid"] in recent_sids else "") + \
-                    ("[hold]" if _r["sid"] in holds else "")
+                    ("[hold]" if _r["sid"] in holds else "") + \
+                    ("[starts-this-week]" if _r.get("this_week") else "")
             # 2026-11-07: clog lines carry the same [!STATUS] tag as
             # the roster / radar lines — the ranked dicts already carry
             # each player's designation in "inj". Tag only, never a
