@@ -128,7 +128,12 @@ Dobbins half of the Nov 24 lesson, the value feed hadn't repriced the
 lost job) and falls through to the next FA at the position when the top
 FA is blocked — hurt, snap-collapsed, or claim-pending (2026-12-02 —
 A.J. Brown IR hid Brandon Aiyuk 249 at WR; the K/DEF branch already
-picked the top healthy FA this way) and streams only decisive upgrades: a top-12 ROS
+picked the top healthy FA this way) and never names a bench player who
+starts THIS week as a waiver DROP (2026-12-03 — a ROS starter on bye or
+hurt leaves a bench player filling a slot this week, the Dec 1 Ty
+Johnson case, W13 RB2 only because Henry/Jeanty were on bye; the drop
+pool and the G8 DROP CANDIDATES both protect this week's starters, named
+in a count note) and streams only decisive upgrades: a top-12 ROS
 unit 8+ ranks better than his current one — "current" is the keeper,
 the best-ranked unit on the roster, not whichever unit is listed first
 (2026-11-16: K/DEF carry no FantasyCalc value, so roster order used to
@@ -194,7 +199,9 @@ Garoppolo correction, which the Nov 20 board kept violating because no
 registry recorded it; holds gate waiver drops only, never trades),
 and a roster-clog audit (G8 — bench ranked by contingent value; handcuffs,
 hurt-starter backups, rising-usage players, last-game-role players (see
-G1 above), held players (see PROTECTED HOLDS above), and unpriced players (K/DEF,
+G1 above), held players (see PROTECTED HOLDS above), this-week starters
+(a bench player filling a slot this week because a ROS starter is on bye
+or hurt — the Dec 1 Ty Johnson case), and unpriced players (K/DEF,
 no value feed — unpriced is not droppable) are protected, never
 named as drops — the contingency inputs accept dicts or sets, so a
 rostered handcuff backup no longer crashes the audit (2026-11-22 WW
