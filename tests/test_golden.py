@@ -1540,6 +1540,109 @@ check("pick_waiver_candidate: one call site in the suggestion loop",
       and "def pick_waiver_candidate(" in _src,
       f"count={_src.count('pick_waiver_candidate(')}")
 
+# this_week_lineup_ids (2026-12-03 week-aware drop protection): same
+# slot-fill as the projected lineup, but only over players eligible to
+# score THIS week. Fixture is the Dec 1 Ty Johnson shape (Superflex,
+# 2 flex): a bench RB/WR/TE fills a slot when the ROS starter ahead of
+# him is on bye or hurt — and must never be named as a waiver DROP.
+_TW_BYPOS = {
+    "QB": [{"id": "q1", "name": "QB One", "pos": "QB", "val": 6000},
+           {"id": "q2", "name": "QB Two", "pos": "QB", "val": 0},
+           {"id": "q3", "name": "QB Three", "pos": "QB", "val": 0}],
+    "RB": [{"id": "r1", "name": "RB One", "pos": "RB", "val": 5000},
+           {"id": "r2", "name": "RB Two", "pos": "RB", "val": 4000},
+           {"id": "r3", "name": "RB Three", "pos": "RB", "val": 300}],
+    "WR": [{"id": "w1", "name": "WR One", "pos": "WR", "val": 3000},
+           {"id": "w2", "name": "WR Two", "pos": "WR", "val": 2000},
+           {"id": "w3", "name": "WR Three", "pos": "WR", "val": 100}],
+    "TE": [{"id": "t1", "name": "TE One", "pos": "TE", "val": 1500},
+           {"id": "t2", "name": "TE Two", "pos": "TE", "val": 100}],
+    "K": [{"id": "k1", "name": "K One", "pos": "K", "val": 0}],
+    "DEF": [{"id": "d1", "name": "DEF One", "pos": "DEF", "val": 0}],
+}
+_TW_EFF = {"QB": 2, "RB": 2, "WR": 2, "TE": 1}
+
+
+def _tw(bypos=None, byes=None, inj=None, week=13, flex=2):
+    return [x["id"] for x in tb.this_week_lineup_ids(
+        bypos if bypos is not None else _TW_BYPOS, _TW_EFF, flex,
+        (byes or {}).get, (inj or {}).get, week)]
+
+
+check("this_week_lineup: all healthy, no byes == ROS lineup (base + "
+      "value-ordered flex)",
+      _tw() == ["q1", "q2", "r1", "r2", "w1", "w2", "t1", "r3", "w3"])
+check("this_week_lineup: bye RB1 -> bench RB fills RB2 (Ty Johnson "
+      "shape), flex refills from next eligible",
+      _tw(byes={"r1": 13}) == ["q1", "q2", "r2", "r3", "w1", "w2", "t1",
+                               "w3", "t2"])
+check("this_week_lineup: Out WR1 -> bench WR fills WR2",
+      _tw(inj={"w1": "Out"}) == ["q1", "q2", "r1", "r2", "w2", "w3",
+                                 "t1", "r3", "t2"])
+check("this_week_lineup: Questionable starter stays (playable, "
+      "elsewhere tagged)",
+      _tw(inj={"w1": "Questionable"}) == _tw())
+check("this_week_lineup: bye bench player never fills (ineligible)",
+      _tw(byes={"r1": 13, "r3": 13}) == ["q1", "q2", "r2", "w1", "w2",
+                                         "t1", "w3", "t2"])
+check("this_week_lineup: IR/Doubtful/Suspended starters excluded, "
+      "Questionable kept",
+      _tw(inj={"r1": "IR", "r2": "Doubtful", "w1": "Suspended",
+               "w2": "Questionable"})
+      == ["q1", "q2", "r3", "w2", "w3", "t1", "t2"])
+check("this_week_lineup: K/DEF never take a slot (no slots in the "
+      "lineup model)",
+      all(x not in _tw() for x in ("k1", "d1")))
+check("this_week_lineup: empty/None degrades to no lineup, never a "
+      "crash",
+      tb.this_week_lineup_ids({}, _TW_EFF, 2, {}.get, {}.get, 13) == []
+      and tb.this_week_lineup_ids(None, _TW_EFF, 2, {}.get, {}.get, 13)
+      == [])
+check("this_week_lineup: unknown bye (no FP feed) is eligible — the "
+      "injury filter still applies",
+      _tw(byes={}, inj={"r1": "Out"})
+      == ["q1", "q2", "r2", "r3", "w1", "w2", "t1", "w3", "t2"])
+check("this_week_lineup: one call site in main (def + call), wired "
+      "into the drop pool",
+      _src.count("this_week_lineup_ids(") == 2
+      and "def this_week_lineup_ids(" in _src
+      and "_prot |= _tw_starters" in _src
+      and "this-week starter(s) protected" in _src,
+      f"count={_src.count('this_week_lineup_ids(')}")
+check("this_week_lineup: clog audit call passes this_week, clog lines "
+      "tag it",
+      "this_week=_tw_starters" in _src
+      and '"[starts-this-week]"' in _src)
+
+# clog_audit this_week (2026-12-03): a this-week starter is never a
+# DROP CANDIDATE, but still ranks (with the flag) so the audit shows
+# why the cheapest bench player isn't droppable.
+_TW_BENCH = [
+    {"sid": "a", "name": "Cover RB", "pos": "RB", "val": 300, "inj": ""},
+    {"sid": "b", "name": "Cheap WR", "pos": "WR", "val": 100, "inj": ""},
+    {"sid": "c", "name": "Priced TE", "pos": "TE", "val": 200, "inj": ""},
+]
+check("clog_audit this_week: unprotected drops are the three cheapest",
+      fi.clog_audit(_TW_BENCH)[1] == ["Cheap WR", "Priced TE",
+                                      "Cover RB"])
+_r_tw, _d_tw = fi.clog_audit(_TW_BENCH, this_week={"a"})
+check("clog_audit this_week: this-week starter excluded from drops, "
+      "still ranked with the flag",
+      _d_tw == ["Cheap WR", "Priced TE"]
+      and [r["sid"] for r in _r_tw] == ["b", "c", "a"]
+      and [r for r in _r_tw if r["sid"] == "a"][0]["this_week"] is True
+      and [r for r in _r_tw if r["sid"] == "b"][0]["this_week"] is False)
+check("clog_audit this_week: None degrades to old behavior, set and "
+      "dict forms both accepted",
+      fi.clog_audit(_TW_BENCH, this_week=None)[1]
+      == ["Cheap WR", "Priced TE", "Cover RB"]
+      and fi.clog_audit(_TW_BENCH, this_week=set())[1]
+      == ["Cheap WR", "Priced TE", "Cover RB"])
+check("clog_audit this_week: combines with on-block (both excluded, "
+      "neither leaks into drops)",
+      fi.clog_audit(_TW_BENCH, onblock={"b"}, this_week={"a"})[1]
+      == ["Priced TE"])
+
 # ---------------- NF-01: waiver priority cost model ----------------
 _fake_rosters = [
     {"owner_id": "aaa", "roster_id": 1,
@@ -3317,6 +3420,58 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
                   f"with a suggestion — vacuous)")
     except Exception as _e_ft2:  # noqa: BLE001 - guarded live check: SKIP
         print(f"  SKIP fall-through firing pin ({tag}): {_e_ft2}")
+    # Week-aware drop protection live pins (2026-12-03 Ty Johnson
+    # lesson): a name the protection note lists must never appear as a
+    # DROP on any engine move (suggested, stash, or K/DEF) or in DROP
+    # CANDIDATES — and any clog line tagged [starts-this-week] must
+    # likewise stay out of DROP CANDIDATES. Guarded: SKIP on parse
+    # failure; vacuous when the note doesn't fire (no bench player
+    # starts this week) and no line carries the tag.
+    try:
+        _m_tw = re.search(
+            r"\((\d+) this-week starter\(s\) protected from DROP: "
+            r"(.+?) — they start this week", out)
+        _tw_names = ([n.strip() for n in _m_tw.group(2).split(", ")]
+                     if _m_tw else [])
+        _drop_names_tw = []
+        for _ln_tw in out.splitlines():
+            if not _ln_tw.startswith("  ADD ") or " / DROP " not in _ln_tw:
+                continue
+            if "— planned" in _ln_tw:
+                continue  # registry rendering, not an engine suggestion
+            _dm_tw = re.search(r" / DROP (.+?) \(", _ln_tw)
+            if _dm_tw:
+                _drop_names_tw.append(_dm_tw.group(1).strip())
+        _dc_tw = next((ln for ln in out.splitlines()
+                       if ln.strip().startswith("DROP CANDIDATES: ")), "")
+        _dc_names_tw = []
+        if _dc_tw:
+            _dc_names_tw = [re.sub(r"\s*\[!.*?\]", "", n).strip()
+                            for n in _dc_tw.split("DROP CANDIDATES: ",
+                                                  1)[1].split(", ")]
+            _drop_names_tw.extend(_dc_names_tw)
+        _bad_tw = [n for n in _tw_names if n in _drop_names_tw]
+        _tagged_tw = []
+        for _ln_tw in out.splitlines():
+            if "[starts-this-week]" in _ln_tw:
+                _tagged_tw.append(_ln_tw.strip().split(" (")[0])
+        _bad_tag_tw = [n for n in _tagged_tw if n in _drop_names_tw]
+        _count_ok_tw = (not _m_tw
+                        or int(_m_tw.group(1)) == len(_tw_names))
+        if _tw_names or _tagged_tw:
+            check(f"{tag}: week-aware protection holds — no protected "
+                  f"this-week starter is a DROP",
+                  not _bad_tw and not _bad_tag_tw and _count_ok_tw,
+                  "; ".join(_bad_tw
+                            + [f"tagged {n}" for n in _bad_tag_tw]
+                            + ([] if _count_ok_tw
+                               else ["note count != names"]))
+                  or f"protected={_tw_names} drops={_drop_names_tw}")
+        else:
+            print(f"  (week-aware live pin {tag}: no this-week starter "
+                  f"protected — vacuous)")
+    except Exception as _e_tw:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP week-aware live pin ({tag}): {_e_tw}")
     # #29: YOUR ROSTER prints K and DEF lines (a rostered DEF must never
     # read as missing), and a DEF never renders as a bare "SF"-style
     # abbrev — that readout surfaced as "DEF: empty" in chat 2026-10-06.
@@ -4050,10 +4205,11 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
           all("UNPROTECTED" in ln for ln in _freelines),
           f"unflagged: {[ln for ln in _freelines if 'UNPROTECTED' not in ln]}")
     # G8: rows carry contingent values, and every rendered tag names one
-    # of the five contingencies (handcuff / hurt-ahead / rising /
-    # recent-role / hold). The vocabulary is pinned so a misspelled or
-    # unnamed tag can't drift in silently; a deliberate new contingency
-    # (like the 2026-10-19 last-game role shield) moves the pin with it.
+    # of the six contingencies (handcuff / hurt-ahead / rising /
+    # recent-role / hold / starts-this-week). The vocabulary is pinned
+    # so a misspelled or unnamed tag can't drift in silently; a
+    # deliberate new contingency (like the 2026-10-19 last-game role
+    # shield) moves the pin with it.
     _g8sec = out.split("roster-clog audit (G8")[1].split("===")[0]
     check(f"{tag}: G8 rows rank by contingent value",
           re.search(r" -> contingent [\d.]+\)", _g8sec) is not None)
@@ -4067,7 +4223,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     _g8tags = set(re.findall(r"\[[a-z-]+\]", _g8sec))
     check(f"{tag}: G8 contingency tags use the named vocabulary",
           _g8tags <= {"[handcuff]", "[ahead-out]", "[rising]", "[recent-role]",
-                      "[hold]"},
+                      "[hold]", "[starts-this-week]"},
           f"tags: {_g8tags}")
     check(f"{tag}: G3 trending velocity line",
           "trending velocity (Sleeper-wide adds" in out)
