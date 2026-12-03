@@ -1260,7 +1260,7 @@ def schedule_luck(matchups_by_week, records):
 # ---------------------------------------------------------------- G8 roster-clog audit
 
 def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
-               onblock=None, droppable_unpriced=None):
+               onblock=None, droppable_unpriced=None, this_week=None):
     """Rank the bench by contingent value (lowest = most droppable).
 
     bench: [{sid, name, pos, val, inj}]. handcuff_of: {sid: True} (or a
@@ -1268,7 +1268,11 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
     (G6). ahead_out: {sid: True} (or a set of sids) if the starter ahead
     of him is Out/IR (he'd start). rising: {sid: True} (or a set of sids)
     if usage is climbing (G1 buy-low). onblock: set of sids with open
-    offers (never named as drops).
+    offers (never named as drops). this_week: set of sids starting THIS
+    week on bye/injury cover (2026-12-03 — a ROS bench player who fills
+    a slot this week because a ROS starter is on bye or hurt; the Dec 1
+    Ty Johnson case) — never named as drops, same as on-block, and the
+    ranked dicts carry this_week=True so the call site can tag the line.
     contingent = val * (1 + 0.9*handcuff + 1.1*ahead_out + 0.25*rising).
     Membership tests (not .get()) so a set-form argument works — the
     board passes handcuff_of as a set, and the old .get() crashed the
@@ -1294,6 +1298,7 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
     ahead_out = ahead_out or {}
     rising = rising or {}
     onblock = onblock or set()
+    this_week = {str(x) for x in (this_week or set())}
     ranked = []
     for b in bench:
         sid = str(b["sid"])
@@ -1303,7 +1308,8 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
                 + 1.1 * (sid in ahead_out)
                 + 0.25 * (sid in rising))
         ranked.append(dict(b, contingent=round(b.get("val", 0) * mult, 1),
-                           blocked=sid in onblock))
+                           blocked=sid in onblock,
+                           this_week=sid in this_week))
     ranked.sort(key=lambda d: d["contingent"])
     # Drops: lowest contingent value AND no contingency boost (no handcuff
     # role, no hurt starter ahead, no rising usage), never on-block/IR,
@@ -1313,7 +1319,8 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
     # position, so the duplicate's cost is zero by construction.
     _dup = {str(x) for x in (droppable_unpriced or set())}
     drops = [d["name"] for d in ranked
-             if not d["blocked"] and (d.get("inj") or "") != "IR"
+             if not d["blocked"] and not d.get("this_week")
+             and (d.get("inj") or "") != "IR"
              and ((d.get("val", 0) or 0) > 0 or d["sid"] in _dup)
              and d["contingent"] <= d.get("val", 0)][:3]
     return ranked, drops
