@@ -806,3 +806,50 @@ zero-value/empty/None -> None; usage None fails open; one-call-site
 pin); live pins per league (no suggested ADD is HURT or claim-pending;
 fall-through firing pin — vacuous when no position has a HURT top FA
 and a suggestion at once).
+
+## Week-aware drop protection (2026-12-03)
+
+The Dec 1 lesson: the board named Ty Johnson as a waiver DROP while he
+was the W13 RB2 — Henry and Jeanty were both on bye (BAL/LV), so the
+ROS-based drop pool couldn't see that a bench player was starting this
+week. A ROS upgrade that costs a starting slot this week is a bad
+recommendation even when the ROS math is right.
+
+`tb.this_week_lineup_ids(bypos, eff_slots, flex_slots, bye_of, inj_of,
+nfl_week)` replays the projected-lineup slot-fill (base slots, then
+flex from the best remaining RB/WR/TE, same value order and tie-breaks)
+over this-week-eligible players only: not Out/IR/Doubtful/Suspended and
+not on bye this week (FantasyPros bye; an unknown bye is eligible, so a
+missing feed degrades to the injury filter only). Questionable is
+eligible — playable, and the roster/radar lines already tag it. The
+call site takes the bench players in that lineup (`_tw_starters`,
+ROS starters excluded) into the shared protected set, so the waiver
+drop pool, the E15 stash hunt's drop, and the G8 DROP CANDIDATES all
+agree; `fi.clog_audit(..., this_week=...)` excludes them from drops
+and flags the ranked dicts so the board tags the lines
+`[starts-this-week]`, and a count note names the protected players
+under the suggested moves. The ADD at the same position would refill
+the slot in theory, but the pool is shared across positions and the ADD
+may himself be on bye — protect first, the next-cheapest drop is the
+safe spend. Trade swaps are untouched: this is a waiver-DROP
+protection, not a lineup-value change.
+
+Live effect today: snapusa protects Caleb Douglas, Xavier Hutchinson,
+and Will Shipley (ROS starters Adams/Williams/Loveland are all HURT,
+so the three cover WR/flex slots this week); no suggested move changes
+— all three snapusa moves DROP Mac Jones, who is not a this-week
+starter (Flacco holds the Superflex QB2 slot on the 0-0 value tie).
+Weekend warriors protects nobody (no ROS starter hurt or on bye W13).
+The note firing with no move change is the expected shape most weeks;
+the protection bites on bye-crater weeks, when the cheapest drop
+would otherwise be the cover player.
+
+Golden tests: `this_week_lineup_ids` selector checks (ROS-equal when
+healthy; bye/HURT starter -> bench fills; Questionable stays; bye
+bench never fills; IR/Doubtful/Suspended excluded; K/DEF never slotted;
+empty/None and unknown-bye degrade; one-call-site + wiring pins) and
+`clog_audit this_week` checks (excluded from drops, still ranked with
+the flag, None/set degrade, combines with on-block); live pins per
+league (no protected name is a DROP anywhere on the board; no
+[starts-this-week] line is a DROP CANDIDATE; note count matches the
+names — vacuous when nothing is protected).
