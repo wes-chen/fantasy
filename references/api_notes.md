@@ -853,3 +853,42 @@ the flag, None/set degrade, combines with on-block); live pins per
 league (no protected name is a DROP anywhere on the board; no
 [starts-this-week] line is a DROP CANDIDATE; note count matches the
 names — vacuous when nothing is protected).
+
+## Starts/sits [!STATUS] mirror (2026-12-04)
+
+The Dec 4 snapusa board's top swap rows read "Antonio Williams starts,
+Mac Jones sits" while Williams is Out for multiple weeks (knee) and
+Jones is Questionable — the row's sent/incoming names already carried
+[!STATUS] (2026-11-03), but the "X starts, Y sits" fragment was the
+last bare-name surface on a proposal row. An Out player named as
+"starts" reads as a live starter and the E5-discounted delta credits
+his value as one; the tag names the game-time risk on the line Wesley
+acts on, same as the five prior [!STATUS] mirrors.
+
+`tb.swap_delta(..., inj_of=None)`: optional sid -> Sleeper designation
+lookup; when given, the sits/starts names carry `injury_tag()` (the
+tag itself, not the designation — empty designation tags nothing).
+Callers `sd` and `_pd` pass the board's players lookup; direct callers
+without inj_of keep bare names (back-compat). `swap_delta_2for1`
+(nested, in main scope) tags sits/starts via `_itag`, and `show_2for1`'s
+fit fragment tags the incoming elite's name the same way.
+`swap_delta_2for1_partner` is intentionally untouched: its sits/starts
+are discarded at the call site, never printed.
+
+Live effect today: all six snapusa swap rows now read "Antonio
+Williams[!Out] starts, Mac Jones[!Questionable] sits". Weekend
+warriors has no swap rows (deadline passed, proposals suppressed), so
+its live pin is vacuous.
+
+Golden tests: `swap_delta` fixture checks (tagged starts/sits,
+back-compat bare names without inj_of, empty designations tag
+nothing; one call-site pin for sd/_pd + the 2-for-1 sits/fit) and a
+live pin per league — roster-sourced name->designation map for names
+on Wesley's roster (the fragment draws from it, so the DB's
+same-name collisions can't bite), DB map as fallback for the incoming
+player, biconditional per resolvable name.
+
+Queued, not built: the trending-velocity teamless filter (11 days
+without a firing case — top-25 trending names all teamed; retire the
+queue item if it stays unfired through the trade deadline, since the
+board's trending surface matters less once trades close Dec 10).
