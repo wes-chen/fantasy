@@ -2541,6 +2541,46 @@ _old27 = [x["name"] for x in _E2MY
 check("#27 negative control: the pre-fix one-liner listed the sent "
       "starter under sits",
       _old27 == ["My RB1"], f"old sits={_old27}")
+# --- starts/sits [!STATUS] mirror (2026-12-04): the swap row's "X starts,
+# Y sits" names were bare even though the same row's sent/incoming names
+# carry [!STATUS] (2026-11-03). Live case: the Dec 4 snapusa board's top
+# rows read "Antonio Williams starts, Mac Jones sits" while Williams is
+# Out (knee, multiple weeks) and Jones is Questionable — the reader can't
+# see the game-time risk on the player the row says starts.
+# Fixture: send bench TE t1 (60) for Stud RB (120) — displaces RB3 (70)
+# from the top-6, so sits == ["My RB3"], starts == ["Stud RB"].
+_INJ_SS = {"r3": "Questionable", "x4": "Out"}
+_d_ss, _s_ss, _st_ss, _v_ss = tb.swap_delta(
+    {"id": "t1", "name": "My TE1", "pos": "TE", "val": 60},
+    {"id": "x4", "name": "Stud RB", "pos": "RB", "val": 120},
+    **dict(_E2CTX, inj_of=lambda sid: _INJ_SS.get(sid, "")))
+check("starts/sits [!STATUS]: Out incoming tags in starts, Questionable "
+      "displaced starter tags in sits",
+      _d_ss == 50 and _st_ss == ["Stud RB[!Out]"]
+      and _s_ss == ["My RB3[!Questionable]"] and _v_ss is False,
+      f"delta={_d_ss} starts={_st_ss} sits={_s_ss}")
+_d_ss0, _s_ss0, _st_ss0, _v_ss0 = tb.swap_delta(
+    {"id": "t1", "name": "My TE1", "pos": "TE", "val": 60},
+    {"id": "x4", "name": "Stud RB", "pos": "RB", "val": 120},
+    **_E2CTX)
+check("starts/sits [!STATUS]: no inj_of -> bare names (back-compat for "
+      "direct callers)",
+      _st_ss0 == ["Stud RB"] and _s_ss0 == ["My RB3"],
+      f"starts={_st_ss0} sits={_s_ss0}")
+_d_ss1, _s_ss1, _st_ss1, _v_ss1 = tb.swap_delta(
+    {"id": "t1", "name": "My TE1", "pos": "TE", "val": 60},
+    {"id": "x4", "name": "Stud RB", "pos": "RB", "val": 120},
+    **dict(_E2CTX, inj_of=lambda sid: ""))
+check("starts/sits [!STATUS]: empty designations tag nothing",
+      _st_ss1 == ["Stud RB"] and _s_ss1 == ["My RB3"],
+      f"starts={_st_ss1} sits={_s_ss1}")
+check("starts/sits [!STATUS]: call sites pass inj_of (1-for-1 my + "
+      "partner) and the 2-for-1 sits/fit use _itag",
+      "inj_of=None" in _src
+      and _src.count("inj_of=_inj_of") == 2
+      and 'x["name"] + _itag(x) for x in _my_lineup_d' in _src
+      and 'theirs["name"] + _itag(theirs) + " starts"' in _src,
+      f"inj_of calls={_src.count('inj_of=_inj_of')}")
 # --- partner-fit mirror (2026-11-13): the 1-for-1 gate is now the
 # partner's own lineup delta (swap_delta with the roles reversed), not
 # the coarse need_score thinness flag. The Nov 10 live case: the Olave holder's
@@ -3795,7 +3835,11 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     # comparison (sent before "you get" vs incoming after it), so a
     # Questionable sent player can't false-pass a healthy incoming one.
     # Live firing case 2026-11-03: Michael Wilson + Carnell Tate, both
-    # Questionable, atop the snapusa board.
+    # Questionable, atop the snapusa board. The [lineup ...] bracket is
+    # stripped first (2026-12-04): the starts/sits fragment inside it
+    # carries its own [!STATUS] tags, checked by the dedicated pin
+    # below — counting them here would double-count them against the
+    # sent/incoming names.
     try:
         _pdb_it = json.load(open(os.path.expanduser(
             "~/workspace/sleeper/players.json")))
@@ -3806,6 +3850,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
                 continue
             _sent_seg, _inc_seg = _ln.split("you get", 1)
             for _seg in (_sent_seg, _inc_seg):
+                _seg = _seg.split("[lineup", 1)[0]
                 # strip the "you send " prefix first: without it the lazy
                 # name pattern swallows it ("you send Chig Okonkwo") and
                 # the segment wrongly counts as unresolvable.
@@ -3829,6 +3874,66 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
               not _badit, "; ".join(_badit))
     except Exception as _eit:  # noqa: BLE001 - guarded live check: SKIP
         print(f"  SKIP swap-row injury-tag biconditional ({tag}): {_eit}")
+    # starts/sits [!STATUS] (2026-12-04 mirror of the 2026-11-03 swap-row
+    # tag): the "[lineup +N; X starts, Y sits]" fragment names the same
+    # players the row's sent/incoming names do, but was bare — the Dec 4
+    # board read "Antonio Williams starts, Mac Jones sits" while Williams
+    # is Out and Jones is Questionable. Roster-sourced map for names on
+    # Wesley's roster (the fragment draws from it, so the DB's same-name
+    # collisions can't bite — Antonio Williams WR WAS vs the teamless
+    # RB), DB map as fallback for the incoming player, who is not on the
+    # roster. Biconditional per resolvable name: tag present iff
+    # designated. Vacuous on boards with no swap rows (WW post-deadline).
+    try:
+        _pdb_ss = json.load(open(os.path.expanduser(
+            "~/workspace/sleeper/players.json")))
+        _inj_ss_db = _inj_name_map(_pdb_ss)
+        _ros_ss = {}
+        for _ln in out.splitlines():
+            _mpos = re.match(r"  (QB|RB|WR|TE|K|DEF): (.*)$", _ln)
+            if not _mpos:
+                continue
+            for _seg in _mpos.group(2).split(", "):
+                _mn = re.match(r"([A-Za-z][A-Za-z'.\- ]*?)\(", _seg)
+                if not _mn:
+                    continue
+                _st = re.findall(r"\[!([^\]]+)\]", _seg)
+                _ros_ss[_mn.group(1)] = _st[0] if _st else ""
+        _badss, _checkedss, _skippedss = [], 0, 0
+        for _ln in out.splitlines():
+            if "[lineup" not in _ln or "; " not in _ln:
+                continue
+            _frag = _ln.split("[lineup", 1)[1].split("]", 1)[0]
+            if ";" not in _frag:
+                continue
+            _frag = _frag.split(";", 1)[1]
+            for _piece in _frag.split(", "):
+                _m_ss = re.match(
+                    r"([A-Za-z][A-Za-z'.\- ]*?)(?:\[!([^\]]+)\])?"
+                    r"(?: starts| sits)?$", _piece.strip())
+                if not _m_ss:
+                    _skippedss += 1
+                    continue
+                _nm_ss = _m_ss.group(1)
+                if _nm_ss in _ros_ss:
+                    _want_ss = _ros_ss[_nm_ss]
+                elif _nm_ss in _inj_ss_db:
+                    _want_ss = _inj_ss_db[_nm_ss]
+                else:
+                    _skippedss += 1
+                    continue
+                _checkedss += 1
+                _got_ss = _m_ss.group(2) or ""
+                if _want_ss != _got_ss:
+                    _badss.append(f"{_nm_ss} want={_want_ss!r} "
+                                  f"got={_got_ss!r}: {_ln.strip()[:120]}")
+        check(f"{tag}: swap-row starts/sits [!STATUS] tags match roster/"
+              f"Sleeper designations ({_checkedss} checked, "
+              f"{_skippedss} unresolvable)",
+              not _badss, "; ".join(_badss))
+    except Exception as _ess:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP swap-row starts/sits injury-tag biconditional "
+              f"({tag}): {_ess}")
     # roster + hole-line injury tag (2026-11-04 mirror of the swap-row
     # tag): every YOUR ROSTER player segment and every HOLE-CREATING
     # line carries [!STATUS] iff that player carries a Sleeper
