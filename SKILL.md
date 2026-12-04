@@ -79,7 +79,10 @@ mirror of the waiver-move tag — a bare `[bye N]` needs the reader to know
 the current week; the top snapusa row's Chris Olave, bye 8 in NFL Week 8,
 was the live case), and exactly who starts and who sits after the deal (the sent player is
 gone, never listed as sitting; "sits" names only kept players who were
-starting and are now benched); lateral
+starting and are now benched — and the starts/sits names carry `[!STATUS]`
+too, 2026-12-04 mirror: the Dec 4 board read "Antonio Williams starts,
+Mac Jones sits" while Williams is Out for multiple weeks and Jones is
+Questionable); lateral
 swaps where the incoming player can't crack his projected starting
 lineup are dropped outright — and the same test runs in reverse on the
 partner (2026-11-13 partner-fit mirror: the old gate was the coarse
