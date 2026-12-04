@@ -1067,7 +1067,7 @@ def divergence_adjusted_value(sid, fp, fval, players, rank_value):
 
 
 def swap_delta(mine, theirs, me_bypos, dval_for, lineup_ids_fn,
-               my_lineup_dval, my_lineup, my_lineup_ids, fp):
+               my_lineup_dval, my_lineup, my_lineup_ids, fp, inj_of=None):
     """Lineup-points delta of the 1-for-1 swap for you: who starts, who sits.
 
     E2: swaps are ranked by this delta, not by the FantasyCalc value gap —
@@ -1081,8 +1081,14 @@ def swap_delta(mine, theirs, me_bypos, dval_for, lineup_ids_fn,
     total; my_lineup/my_lineup_ids: current lineup — caller contract (#21):
     the discounted lineup the my_lineup_dval baseline was computed from, so
     the delta number and the sits/starts text share one basis; fp: {sid:
-    (bye, ecr, ...)} for the bye-cluster veto. Returns (delta, sits, starts,
-    bye_veto).
+    (bye, ecr, ...)} for the bye-cluster veto. inj_of: optional
+    sid -> Sleeper injury designation ("" when healthy/unknown); when
+    given, the starts/sits names carry [!STATUS] (2026-12-04 mirror of
+    the 2026-11-03 swap-row tag — the row's sent/incoming names were
+    tagged but the "X starts, Y sits" names were bare, so the Dec 4
+    board read "Antonio Williams starts, Mac Jones sits" while Williams
+    is Out for multiple weeks and Jones is Questionable). Returns (delta,
+    sits, starts, bye_veto).
     #27: sits names only players Wesley still rosters who were starting and
     are now benched — the sent player is excluded (he's gone, not benched).
     """
@@ -1103,9 +1109,11 @@ def swap_delta(mine, theirs, me_bypos, dval_for, lineup_ids_fn,
             bye_veto = True  # would push the bye week to 4+ starters
         elif others == 2:
             delta -= 0.20 * dval_for(theirs)  # 3-starter cluster penalty
-    sits = [x["name"] for x in my_lineup  # #27: the sent player is gone,
+    sits = [x["name"] + (injury_tag(inj_of(x["id"])) if inj_of else "")
+            for x in my_lineup  # #27: the sent player is gone,
             if x["id"] not in new_ids and x["id"] != mine["id"]]
-    starts = [x["name"] for x in new_lineup
+    starts = [x["name"] + (injury_tag(inj_of(x["id"])) if inj_of else "")
+              for x in new_lineup
               if x["id"] not in my_lineup_ids]
     return delta, sits, starts, bye_veto
 
@@ -2372,6 +2380,13 @@ def main():
         _my_lineup_d = disc_lineup(me["bypos"])
         _my_lineup_d_ids = {x["id"] for x in _my_lineup_d}
 
+        def _inj_of(sid):
+            # 2026-12-04: starts/sits [!STATUS] mirror — the swap_delta
+            # rows name who starts/sits after the deal, so they get the
+            # same designation lookup the row's sent/incoming names use.
+            return ((players.get(str(sid), {}) or {})
+                    .get("injury_status") or "")
+
         def sd(mine, theirs):
             # board-bound E2 delta: closure context -> module-level swap_delta
             # (the golden tests hit swap_delta directly with synthetic inputs)
@@ -2379,7 +2394,8 @@ def main():
                               dval_for=dval_for, lineup_ids_fn=lineup_ids,
                               my_lineup_dval=my_lineup_dval,
                               my_lineup=_my_lineup_d,
-                              my_lineup_ids=_my_lineup_d_ids, fp=fp)
+                              my_lineup_ids=_my_lineup_d_ids, fp=fp,
+                              inj_of=_inj_of)
         rows = []
         dropped = 0
         p_dropped = 0
@@ -2407,7 +2423,8 @@ def main():
                 return swap_delta(theirs, mine, me_bypos=st["bypos"],
                                   dval_for=dval_for, lineup_ids_fn=lineup_ids,
                                   my_lineup_dval=_p_dval, my_lineup=_p_lineup,
-                                  my_lineup_ids=_p_ids, fp=fp)
+                                  my_lineup_ids=_p_ids, fp=fp,
+                                  inj_of=_inj_of)
 
             for mine, mflag in my_tradable:
                 for theirs, tflag in tradable(st):
@@ -2503,9 +2520,9 @@ def main():
                     bye_veto = True
                 elif others == 2:
                     delta -= 0.20 * dval_for(theirs)
-            sits = [x["name"] for x in _my_lineup_d  # #27: both sent
+            sits = [x["name"] + _itag(x) for x in _my_lineup_d  # #27: both sent
                     if x["id"] not in new_ids and x["id"] not in gone]
-            starts = [x["name"] for x in new_lineup
+            starts = [x["name"] + _itag(x) for x in new_lineup
                       if x["id"] not in _my_lineup_d_ids]
             return delta, sits, starts, bye_veto
 
@@ -2517,7 +2534,7 @@ def main():
             gap = fairness_gap(a["val"] + b["val"], theirs["val"])
             delta, sits, _, _ = swap_delta_2for1(a, b, theirs)
             tag = " [THINS THEM]" if thins_them else ""
-            fit = ("; " + theirs["name"] + " starts"
+            fit = ("; " + theirs["name"] + _itag(theirs) + " starts"
                    + (", " + ", ".join(sits) + " sits" if sits else ""))
             # E7: value ranges from 30-day volatility, same as 1-for-1s.
             alo, ahi = value_range(a["val"], ftrend(a["id"]))
