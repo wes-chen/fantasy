@@ -1066,6 +1066,51 @@ def divergence_adjusted_value(sid, fp, fval, players, rank_value):
     return adj
 
 
+def swappable_pool(bypos, eff_slots, cutoff, lineup):
+    """1-for-1 candidate pool (2026-12-05): surplus + projected starters.
+
+    tradable() alone is surplus-only, so starter-for-starter deals were
+    invisible on both sides — the Dec 1 Henry deals (Henry/Jeanty/Shakir
+    for Javonte/Moore/Hutchinson) sent and received projected starters,
+    and the Dec 4 Moore -> Hampton shape is the same class. The
+    lineup-delta and partner-fit gates still decide every row; the pool
+    only decides what gets priced.
+
+    Returns [(player, thins, hole)] in stable order — surplus first (the
+    old tradable order and flags, untouched), then projected starters in
+    lineup order, no duplicates. thins: sending leaves zero startable
+    depth beyond the effective slots at the position. hole: sending
+    leaves fewer startable players than effective slots — the send
+    creates a hole the persona must price (tagged on the row, never a
+    veto). Only the lineup's ids/positions are read, so a discounted
+    lineup may be passed; the returned entries are always the raw bypos
+    dicts, so displayed values and fairness gaps stay on raw FantasyCalc
+    numbers. K/DEF never enter (not in eff_slots).
+    """
+    raw = {}
+    for _lst in bypos.values():
+        for _x in _lst:
+            raw[_x["id"]] = _x
+    out, seen = [], set()
+    for _p in eff_slots:
+        _pls = [x for x in bypos.get(_p, []) if x["prank"] <= cutoff[_p]]
+        for _i, _x in enumerate(_pls[eff_slots[_p]:]):
+            out.append((_x, _i == 0, False))
+            seen.add(_x["id"])
+    for _x in lineup or []:
+        if _x["id"] in seen or _x["id"] not in raw:
+            continue
+        _p = raw[_x["id"]].get("pos") or _x.get("pos")
+        if _p not in eff_slots:
+            continue
+        _n = sum(1 for _y in bypos.get(_p, [])
+                 if _y["prank"] <= cutoff[_p])
+        out.append((raw[_x["id"]], _n - 1 <= eff_slots[_p],
+                    _n - 1 < eff_slots[_p]))
+        seen.add(_x["id"])
+    return out
+
+
 def swap_delta(mine, theirs, me_bypos, dval_for, lineup_ids_fn,
                my_lineup_dval, my_lineup, my_lineup_ids, fp, inj_of=None):
     """Lineup-points delta of the 1-for-1 swap for you: who starts, who sits.
@@ -2329,7 +2374,9 @@ def main():
     except Exception as e:  # noqa: BLE001
         print(f"  (unavailable this run: {str(e)[:110]})")
     print()
-    # candidate 1-for-1s: your surplus -> their need, their surplus -> your need
+    # candidate 1-for-1s: your swappable (surplus + starters) -> their
+    # need, their swappable -> your need (2026-12-05: starter-for-starter
+    # deals count — surplus-only missed the live Henry deals)
     print("=== CANDIDATE SWAPS (sorted by lineup-points delta) ===")
     if deadline_passed:
         print("  (trade proposals suppressed — trade deadline "
@@ -2341,6 +2388,11 @@ def main():
               ">35% UNFAIR); incoming must crack your projected starting lineup; "
               "sent player must crack theirs — [their lineup +N] is their "
               "lineup-points gain on the same discounted basis")
+        print("  sent pool is surplus + projected starters on both sides "
+              "(starter-for-starter deals count — the Dec 1 Henry deals "
+              "were invisible while both sides were starters); a send "
+              "that leaves fewer startables than slots carries "
+              "[CREATES YOUR POS HOLE] — price the hole, don't ignore it")
         print("  value ranges: (point, lo-hi) from 30-day trend volatility "
               "(+/- half the 30d drift); [LOW-SIGNAL LATERAL] = both 30-day "
               "trends flat (FC displayTrend) with a small lineup delta")
@@ -2355,9 +2407,6 @@ def main():
                   f"(W15-17 SOS {_g5_range}"
                   + (", E12 endgame ceiling mode" if _wide else "") + ")")
         my_need = need_score(me)
-        _all_tradable = tradable(me)
-        my_tradable = [(x, f) for x, f in _all_tradable if x["id"] not in onblock]
-        n_blocked = len(_all_tradable) - len(my_tradable)
 
         def dval_for(x):
             """FantasyCalc value with the E5 injury discount applied
@@ -2379,6 +2428,16 @@ def main():
         # my_lineup/my_lineup_ids stay untouched for the G8/G9 sections.
         _my_lineup_d = disc_lineup(me["bypos"])
         _my_lineup_d_ids = {x["id"] for x in _my_lineup_d}
+        # 2026-12-05: the 1-for-1 pool is surplus + projected starters
+        # (swappable_pool), not surplus-only — the Dec 1 Henry deals
+        # were invisible while both sides were starters. Built here so
+        # the starter half is the same discounted lineup the delta
+        # baseline uses; on-block still filters both halves.
+        _all_swappable = swappable_pool(me["bypos"], eff_slots, cutoff,
+                                         _my_lineup_d)
+        my_tradable = [(x, f, h) for x, f, h in _all_swappable
+                       if x["id"] not in onblock]
+        n_blocked = len(_all_swappable) - len(my_tradable)
 
         def _inj_of(sid):
             # 2026-12-04: starts/sits [!STATUS] mirror — the swap_delta
@@ -2426,8 +2485,15 @@ def main():
                                   my_lineup_ids=_p_ids, fp=fp,
                                   inj_of=_inj_of)
 
-            for mine, mflag in my_tradable:
-                for theirs, tflag in tradable(st):
+            # 2026-12-05: their pool is surplus + projected starters too
+            # (swappable_pool) — a partner's starter can be the incoming
+            # piece, same as yours can be the sent one. Their hole flag
+            # is discarded: their depth is their problem, the partner
+            # delta is the gate.
+            _their_swappable = swappable_pool(st["bypos"], eff_slots,
+                                               cutoff, _p_lineup)
+            for mine, mflag, mhole in my_tradable:
+                for theirs, tflag, _thole in _their_swappable:
                     if my_need.get(theirs["pos"], 0) <= 0:
                         continue  # you don't need it
                     pdelta, _, _, _ = _pd(theirs, mine)
@@ -2449,7 +2515,8 @@ def main():
                         dropped += 1
                         continue
                     rows.append(show_swap(mine, mflag, theirs, tflag,
-                                          st["name"], pdelta=pdelta))
+                                          st["name"], hole=mhole,
+                                          pdelta=pdelta))
         for _, line in sorted(rows, reverse=True)[:12]:
             print(line)
         if not rows:
