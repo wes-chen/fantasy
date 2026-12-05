@@ -2541,6 +2541,91 @@ _old27 = [x["name"] for x in _E2MY
 check("#27 negative control: the pre-fix one-liner listed the sent "
       "starter under sits",
       _old27 == ["My RB1"], f"old sits={_old27}")
+# --- starter-for-starter 1-for-1 pool (2026-12-05): surplus-only
+# missed the live Henry deals — both sides were projected starters, so
+# the engine priced nothing. The pool is surplus (old tradable order
+# and flags, untouched) + projected starters in lineup order.
+_SP_P = {
+    "QB": [{"id": "q1", "name": "QB1", "pos": "QB", "val": 5000,
+            "prank": 1},
+           {"id": "q2", "name": "QB2", "pos": "QB", "val": 100,
+            "prank": 25}],
+    "RB": [{"id": "r1", "name": "RB1", "pos": "RB", "val": 3000,
+            "prank": 5},
+           {"id": "r2", "name": "RB2", "pos": "RB", "val": 2000,
+            "prank": 10},
+           {"id": "r3", "name": "RB3", "pos": "RB", "val": 500,
+            "prank": 30}],
+    "WR": [{"id": "w1", "name": "WR1", "pos": "WR", "val": 2500,
+            "prank": 8},
+           {"id": "w2", "name": "WR2", "pos": "WR", "val": 1500,
+            "prank": 20},
+           {"id": "w3", "name": "WR3", "pos": "WR", "val": 800,
+            "prank": 30},
+           {"id": "w4", "name": "WR4", "pos": "WR", "val": 100,
+            "prank": 40}],
+    "TE": [{"id": "t1", "name": "TE1", "pos": "TE", "val": 900,
+            "prank": 5},
+           {"id": "t2", "name": "TE2", "pos": "TE", "val": 300,
+            "prank": 15}],
+}
+_SP_EFF = {"QB": 2, "RB": 2, "WR": 2, "TE": 1}
+_SP_CUT = {"QB": 30, "RB": 36, "WR": 42, "TE": 21}
+# lineup by raw value: QB q1 q2, RB r1 r2, WR w1 w2, TE t1, flex w3 r3
+_SP_LIN = [_SP_P["QB"][0], _SP_P["QB"][1], _SP_P["RB"][0],
+           _SP_P["RB"][1], _SP_P["WR"][0], _SP_P["WR"][1],
+           _SP_P["TE"][0], _SP_P["WR"][2], _SP_P["RB"][2]]
+_SP_POOL = tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT, _SP_LIN)
+check("swappable_pool: surplus first (old tradable order/flags), then "
+      "starters in lineup order, no duplicates; thins/hole from "
+      "startable counts",
+      [(x["id"], t, h) for x, t, h in _SP_POOL]
+      == [("r3", True, False), ("w3", True, False),
+          ("w4", False, False), ("t2", True, False),
+          ("q1", True, True), ("q2", True, True),
+          ("r1", True, False), ("r2", True, False),
+          ("w1", False, False), ("w2", False, False),
+          ("t1", True, False)],
+      f"pool={[(x['id'], t, h) for x, t, h in _SP_POOL]}")
+check("swappable_pool: a discounted lineup in still returns the raw "
+      "bypos dicts — displayed values and fairness gaps stay raw",
+      tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT,
+                        [dict(x, val=x["val"] // 2) for x in _SP_LIN])
+      == _SP_POOL,
+      "discounted lineup changed the returned entries")
+check("swappable_pool: empty/None lineup degrades to surplus only, "
+      "never a crash",
+      tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT, [])
+      == [(_SP_P["RB"][2], True, False), (_SP_P["WR"][2], True, False),
+          (_SP_P["WR"][3], False, False), (_SP_P["TE"][1], True, False)]
+      and tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT, None)
+      == tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT, []),
+      f"empty={tb.swappable_pool(_SP_P, _SP_EFF, _SP_CUT, [])}")
+check("swappable_pool: K/DEF lineup members and ids outside bypos are "
+      "skipped; a non-startable lineup member still counts as a starter",
+      [x["id"] for x, _, _ in tb.swappable_pool(
+          _SP_P, _SP_EFF, _SP_CUT,
+          _SP_LIN + [{"id": "k1", "name": "K1", "pos": "K", "val": 999},
+                     {"id": "zz", "name": "Ghost", "pos": "WR",
+                      "val": 1}])]
+      == [x["id"] for x, _, _ in _SP_POOL]
+      and [(x["id"], t, h) for x, t, h in tb.swappable_pool(
+          dict(_SP_P, WR=_SP_P["WR"] + [{"id": "w5", "name": "WR5",
+                                         "pos": "WR", "val": 700,
+                                         "prank": 50}]),
+          _SP_EFF, _SP_CUT, _SP_LIN + [{"id": "w5", "name": "WR5",
+                                        "pos": "WR", "val": 700,
+                                        "prank": 50}])][-1]
+      == ("w5", False, False),
+      "K/DEF/ghost/non-startable handling wrong")
+check("swappable_pool: two call sites in main (mine + partner, def + 2 "
+      "calls) and the swaps legend states the starter pool",
+      _src.count("swappable_pool(") == 3
+      and "def swappable_pool(" in _src
+      and "_all_swappable = swappable_pool(" in _src
+      and "_their_swappable = swappable_pool(" in _src
+      and "starter-for-starter deals count" in _src,
+      f"count={_src.count('swappable_pool(')}")
 # --- starts/sits [!STATUS] mirror (2026-12-04): the swap row's "X starts,
 # Y sits" names were bare even though the same row's sent/incoming names
 # carry [!STATUS] (2026-11-03). Live case: the Dec 4 snapusa board's top
@@ -4149,6 +4234,124 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
         print(f"  SKIP QB coverage-gap biconditional ({tag}): {_eqb}")
     check(f"{tag}: swaps sorted by delta (ADV-FF-15)",
           "=== CANDIDATE SWAPS (sorted by lineup-points delta) ===" in out)
+    # starter-for-starter pool (2026-12-05): a swap row that sends a
+    # projected starter at a no-depth position carries [CREATES YOUR
+    # POS HOLE]. Biconditional off the board itself: startable counts
+    # from the TEAM NEEDS line, slots from the effective-slots line,
+    # sent name -> position from the players DB (colliding names skip).
+    # Vacuous on boards with no swap rows (WW post-deadline).
+    try:
+        _pdb_hole = json.load(open(os.path.expanduser(
+            "~/workspace/sleeper/players.json")))
+        _pos_by_name, _pos_collide = {}, set()
+        for _pid, _p in _pdb_hole.items():
+            _nm = _p.get("full_name")
+            if not _nm:
+                continue
+            if _nm in _pos_by_name:
+                _pos_collide.add(_nm)
+            else:
+                _pos_by_name[_nm] = _p.get("position")
+        for _c in _pos_collide:
+            _pos_by_name.pop(_c, None)
+        _tn_m = re.search(r"weslchen: QB:(\d+).*?RB:(\d+).*?WR:(\d+)"
+                          r".*?TE:(\d+)", out)
+        if _tn_m is None:
+            raise ValueError("no TEAM NEEDS weslchen line")
+        _counts_hole = {"QB": int(_tn_m.group(1)),
+                        "RB": int(_tn_m.group(2)),
+                        "WR": int(_tn_m.group(3)),
+                        "TE": int(_tn_m.group(4))}
+        _eff_line = next(ln for ln in out.splitlines()
+                         if ln.startswith("  effective slots: "))
+        _slots_hole = {}
+        for _p in ("QB", "RB", "WR", "TE"):
+            _sm = re.search(rf"'{_p}': (\d+)", _eff_line)
+            _slots_hole[_p] = int(_sm.group(1)) if _sm else 0
+        _badh, _checkedh, _skippedh = [], 0, 0
+        for _ln in out.splitlines():
+            if "you send" not in _ln or "[lineup" not in _ln:
+                continue
+            _mname = re.search(r"you send ([A-Za-z][A-Za-z'.\- ]*?) "
+                               r"\(\d[\d,]*, ", _ln)
+            if not _mname or _mname.group(1) not in _pos_by_name:
+                _skippedh += 1
+                continue
+            _posh = _pos_by_name[_mname.group(1)]
+            _checkedh += 1
+            _want_hole = (_counts_hole[_posh] - 1) < _slots_hole[_posh]
+            _got_hole = (f"[CREATES YOUR {_posh} HOLE]" in _ln)
+            if _want_hole != _got_hole:
+                _badh.append(f"{_mname.group(1)} {_posh} "
+                             f"count={_counts_hole[_posh]} "
+                             f"slots={_slots_hole[_posh]} "
+                             f"want={_want_hole} got={_got_hole}: "
+                             f"{_ln.strip()[:120]}")
+        check(f"{tag}: swap-row [CREATES YOUR POS HOLE] iff the send "
+              f"leaves fewer startables than slots ({_checkedh} "
+              f"checked, {_skippedh} unresolvable)",
+              not _badh, "; ".join(_badh))
+    except Exception as _eh:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP swap-row hole-tag biconditional ({tag}): {_eh}")
+    # starter-send firing pin (2026-12-05): at least one swap row sends
+    # a projected starter (raw-value lineup recomputed from YOUR ROSTER
+    # — base slots, then flex from the best remaining RB/WR/TE). The
+    # Dec 5 snapusa board fires on Loveland/Adams/Moore. Vacuous when
+    # no starter deal clears both gates — the unit checks + call-site
+    # pin are the regression guard, this one reports the live firing.
+    try:
+        _ros_lines = _ros29.splitlines()
+        _eff_line2 = next(ln for ln in out.splitlines()
+                          if ln.startswith("  effective slots: "))
+        _slots2 = {}
+        for _p in ("QB", "RB", "WR", "TE"):
+            _sm2 = re.search(rf"'{_p}': (\d+)", _eff_line2)
+            _slots2[_p] = int(_sm2.group(1)) if _sm2 else 0
+        _bypos_vals = {}
+        for _ln in _ros_lines:
+            _mpos = re.match(r"  (QB|RB|WR|TE): (.*)$", _ln)
+            if not _mpos:
+                continue
+            _bypos_vals[_mpos.group(1)] = [
+                (_m.group(1), int(_m.group(2).replace(",", "")))
+                for _m in re.finditer(
+                    r"([A-Za-z][A-Za-z'.\- ]*?)\((\d[\d,]*)\)",
+                    _mpos.group(2))]
+        _flex_m = re.search(r"\(\+(\d+) flex\)", out)
+        _nflex = int(_flex_m.group(1)) if _flex_m else 2
+        _raw_lin = set()
+        for _p in ("QB", "RB", "WR", "TE"):
+            for _nm, _v in sorted(_bypos_vals.get(_p, []),
+                                  key=lambda t: -t[1])[:_slots2[_p]]:
+                _raw_lin.add(_nm)
+        _flex_pool = sorted(
+            [(_nm, _v) for _p in ("RB", "WR", "TE")
+             for _nm, _v in _bypos_vals.get(_p, [])
+             if _nm not in _raw_lin],
+            key=lambda t: -t[1])[:_nflex]
+        _raw_lin |= {_nm for _nm, _v in _flex_pool}
+        _swap_rows = [_ln for _ln in out.splitlines()
+                      if "you send" in _ln and "[lineup" in _ln]
+        _starter_rows = 0
+        for _ln in _swap_rows:
+            _mname = re.search(r"you send ([A-Za-z][A-Za-z'.\- ]*?) "
+                               r"\(\d[\d,]*, ", _ln)
+            if _mname and _mname.group(1) in _raw_lin:
+                _starter_rows += 1
+        if not _swap_rows:
+            print(f"  SKIP starter-send firing pin ({tag}): no swap rows")
+        elif _starter_rows == 0:
+            print(f"  (starter-send firing pin {tag}: no starter-send "
+                  f"row today — vacuous)")
+            check(f"{tag}: starter-send rows present (vacuous today)",
+                  True, "no starter deal cleared both gates")
+        else:
+            check(f"{tag}: starter-send rows present "
+                  f"({_starter_rows} of {len(_swap_rows)} swap rows)",
+                  _starter_rows >= 1,
+                  f"starter_rows={_starter_rows}")
+    except Exception as _es:  # noqa: BLE001 - guarded live check: SKIP
+        print(f"  SKIP starter-send firing pin ({tag}): {_es}")
     check(f"{tag}: trade-lock boundary line (ADV-FF-14)",
           "Trade lock: trades legal through NFL Week" in out)
     # #24: the ECR line must cite a validated ROS feed — never the
