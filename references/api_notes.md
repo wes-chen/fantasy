@@ -892,3 +892,56 @@ Queued, not built: the trending-velocity teamless filter (11 days
 without a firing case — top-25 trending names all teamed; retire the
 queue item if it stays unfired through the trade deadline, since the
 board's trending surface matters less once trades close Dec 10).
+
+## Starter-for-starter 1-for-1 pool (2026-12-05)
+
+The 1-for-1 pool was surplus-only (`tradable()` — startable players
+beyond the effective starters), so starter-for-starter deals were
+invisible on both sides. The Dec 1 log records it: the engine missed
+the live Henry deals by design (Henry/Jeanty/Shakir for
+Javonte/Moore/Hutchinson — all projected starters), and the Dec 4
+Moore -> Hampton shape is the same class. The gates already encoded
+the safety logic (lineup delta, partner fit, bye veto); the pool only
+decided what got priced.
+
+`tb.swappable_pool(bypos, eff_slots, cutoff, lineup)` returns
+[(player, thins, hole)]: surplus first (the old tradable order and
+flags, untouched), then projected starters in lineup order, no
+duplicates. thins: sending leaves zero startable depth beyond the
+effective slots (the old first-surplus flag, generalized). hole:
+sending leaves fewer startable players than effective slots — the
+send creates a hole the persona must price. Only the lineup's
+ids/positions are read, so the call sites pass the DISCOUNTED lineup
+(`_my_lineup_d` / `_p_lineup`, the same lineup the delta baseline
+uses); the returned entries are always the raw bypos dicts, so
+displayed values and fairness gaps stay on raw FantasyCalc numbers.
+K/DEF never enter (not in eff_slots). The 2-for-1 section is
+untouched — it still takes surplus pieces by design (E3).
+
+The call sites are the 1-for-1 loop only: mine (built after
+`_my_lineup_d`, on-block still filters both halves) and per partner
+(their hole flag is discarded — their depth is their problem, the
+partner delta is the gate). A hole-creating send carries
+`[CREATES YOUR POS HOLE]` on the row via `show_swap(..., hole=True)`
+(the tag existed but was never passed); tag only, never a veto, same
+as the other mirrors. The section legend states the pool and the tag.
+
+Live effect today: snapusa goes from 5 rows to 12 — Loveland,
+Davante Adams, and DJ Moore all appear as sent starters (Moore ->
+Nix, 25% STRETCH, is the new shape that matters: a starting WR for
+a starting QB at his thinnest position). No row carries the hole tag
+today (no hole-creating send cleared the gates — Dak/Gibbs/Javonte
+sends don't). Moore -> Hampton still does not generate: the partner
+delta is -286 for ahf2101 (Hampton is their RB2, Moore only a flex
+for them) — that deal is a Week-13 timing play on Wilson's bye, not
+a ROS lineup gain, so the partner-fit gate correctly keeps it out;
+the persona can still override with the timing argument. Dropped
+counts grow with the pool (210 lateral / 465 partner-dropped today,
+was 40) — count notes only, same format.
+
+Golden tests: `swappable_pool` fixture checks (order + flags,
+discounted-lineup-in/raw-dicts-out, empty/None degrade, K/DEF +
+ghost + non-startable handling, 2 call sites + legend pin) and live
+pins per league (hole-tag biconditional off TEAM NEEDS counts +
+effective slots + the players DB; starter-send firing pin from the
+raw-value lineup — vacuous when no starter deal clears the gates).
