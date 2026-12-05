@@ -59,6 +59,10 @@ average can't see a one-game timeshare breakout on a ~zero-value
 player, and the board named Perine as a drop twice before the fix), candidate swaps ranked by projected
 lineup-points delta for him (the marginal gain to *his* optimal starting
 lineup by FantasyCalc redraft value, not the smallest value gap —
+the sent pool is surplus + projected starters on both sides
+(2026-12-05 — surplus-only missed the live Henry deals, both sides
+starters; a send that leaves fewer startables than slots carries
+`[CREATES YOUR POS HOLE]`, tag only, never a veto — price the hole);
 each row carries a fairness band on the value gap: <10% EXCELLENT,
 10–20% FAIR, 20–35% STRETCH, >35% UNFAIR, calibrated against this
 league's largest accepted gap, which the LEAGUE TRADE HISTORY section
