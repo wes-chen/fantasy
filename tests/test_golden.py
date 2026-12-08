@@ -365,6 +365,38 @@ check("#30: all healthy FAs on bye -> None, never a zero-scoring swap",
 check("#30: empty FA list -> None",
       tb.kdef_bye_replacement([], 8, _kd_fp30, _kd_byes30) is None)
 
+# ---------------- empty K/DEF slot forced add (2026-12-08) ----------------
+# Wesley dropped McManus Dec 7 and had NO kicker; the branch required a
+# current unit, so the board said nothing about a guaranteed zero.
+check("empty-slot: pick is best healthy non-bye FA, any rank",
+      tb.kdef_empty_slot_pick(_kd_fa30, set(), 8, _kd_fp30,
+                              _kd_byes30) == (_kd_fa30[3], 0))
+check("empty-slot: claim-pending top pick falls through to next FA "
+      "and counts 1 skipped (skip note stays truthful)",
+      tb.kdef_empty_slot_pick(_kd_fa30, {"D4"}, 8, _kd_fp30,
+                              _kd_byes30) == (_kd_fa30[2], 1))
+check("empty-slot: claimed FA ranked behind the pick is not counted",
+      tb.kdef_empty_slot_pick(_kd_fa30, {"D3"}, 8, _kd_fp30,
+                              _kd_byes30) == (_kd_fa30[3], 0))
+check("empty-slot: all healthy non-bye FAs claimed -> (None, 2) "
+      "so the skip note counts them",
+      tb.kdef_empty_slot_pick(_kd_fa30, {"D3", "D4"}, 8, _kd_fp30,
+                              _kd_byes30) == (None, 2))
+check("empty-slot: only bye/hurt FAs -> (None, 0), no zero swap",
+      tb.kdef_empty_slot_pick(_kd_fa30[:2], set(), 8, _kd_fp30,
+                              _kd_byes30) == (None, 0))
+check("empty-slot: empty/None FA list degrades, never a crash",
+      tb.kdef_empty_slot_pick([], set(), 8, _kd_fp30, _kd_byes30)
+      == (None, 0)
+      and tb.kdef_empty_slot_pick(None, None, 8, _kd_fp30, _kd_byes30)
+      == (None, 0))
+_src_es = open(os.path.join(SKILL, "bin", "trade_board.py")).read()
+check("empty-slot: wired into the K/DEF waiver branch (pick + line) "
+      "and forced moves sort ahead of value churn",
+      _src_es.count("kdef_empty_slot_pick(") == 2
+      and "you have no {pos} rostered" in _src_es
+      and "sug.sort(key=lambda t: (t[3], t[0])" in _src_es)
+
 # ---------------- suggested-move bye-week tag (2026-10-26) ----------------
 # The top-FA lines already showed [bye N]; the suggested-move lines did
 # not, so the actionable line hid a bye-week ADD. Tag only, never a veto.
@@ -5358,12 +5390,39 @@ def _gap_row_ok(ln):
 _19_lines = [ln for _o in (out, out_ww) for ln in _o.splitlines()
              if "you send" in ln and "[gap" in ln]
 _19_bad = [b for b in (_gap_row_ok(ln) for ln in _19_lines) if b]
+# Deadline-aware (2026-12-08): snapusa's Week 13 deadline has now also
+# passed (Week 14), so BOTH boards print only the suppression note —
+# no rows and no no-fits stub. The Nov 24 deadline pass missed this
+# pin because snapusa still had live rows then.
+_19_supp = all(
+    tb.proposals_suppressed(
+        int(re.search(r"NFL Week (\d+)", _o).group(1)),
+        int(re.search(r"trade deadline Week (\d+)", _o).group(1)))
+    for _o in (out, out_ww))
 check("#19: printed fairness gaps in both swap sections recompute from "
       "the rows' raw market values (or the honest no-fits stub)",
       (_19_lines and not _19_bad)
       or any("(no clean 1-for-1 fits)" in ln
-             for _o in (out, out_ww) for ln in _o.splitlines()),
-      f"mismatches: {_19_bad[:3]} (rows checked: {len(_19_lines)})")
+             for _o in (out, out_ww) for ln in _o.splitlines())
+      or (_19_supp and not _19_lines),
+      f"mismatches: {_19_bad[:3]} (rows checked: {len(_19_lines)}, "
+      f"both suppressed: {_19_supp})")
+# Empty K/DEF slot (2026-12-08): the forced-add line only ever prints
+# when the roster line says (none rostered), and it must land in the
+# suggested moves (forced-first sort), never below the top-5 cut.
+for _o_es, _tag_es in ((out, "snapusa"), (out_ww, "weekend-warriors")):
+    for _pos_es in ("K", "DEF"):
+        _empty_ln = [ln for ln in _o_es.splitlines()
+                     if f"you have no {_pos_es} rostered" in ln]
+        check(f"empty-slot live {_tag_es} {_pos_es}: forced-add line "
+              f"implies (none rostered) and prints in suggested moves",
+              not _empty_ln
+              or (f"  {_pos_es}: (none rostered)" in _o_es
+                  and any(ln in _suggested_moves_of(_o_es)
+                          or "no drop needed" in ln
+                          or "a drop is required" in ln
+                          for ln in _empty_ln)),
+              f"lines: {_empty_ln}")
 check("NF-01: WW slot line self-consistent",
       bool(_m2) and (("— SCARCE" in _m2.group(0))
                      == (int(_m2.group(1)) <= tb.SCARCE_SLOT_CUTOFF)))
@@ -5560,9 +5619,9 @@ _bpf, _injf, _bsf, _fxf = _cg_bp(2, rb_n=3, wr_n=3)
 check("coverage: FLEX-POOL creation never takes the tag",
       tb.creates_coverage_gap("QB", _bpf["WR"][0], _bpf, _bsf, _fxf,
                               _injf, 14, False, set()) == [])
-check("coverage: creates_coverage_gap wired into both move surfaces "
-      "(suggested moves + stash hunt)",
-      _src.count("creates_coverage_gap(") == 3,
+check("coverage: creates_coverage_gap wired into all move surfaces "
+      "(suggested moves + empty-slot add + stash hunt)",
+      _src.count("creates_coverage_gap(") == 4,
       f"count={_src.count('creates_coverage_gap(')}")
 
 # ---------------- value divergence: injury veto ----------------
@@ -5745,9 +5804,9 @@ check("divergence-aware pool: single application point for the helper "
       "(def + 1 call site in main)",
       _src.count("divergence_adjusted_value(") == 2,
       f"count={_src.count('divergence_adjusted_value(')}")
-check("div_adjust_tag: wired into both DROP render sites (suggested moves "
-      "+ IR stash hunt)",
-      _src.count("div_adjust_tag(") == 3,
+check("div_adjust_tag: wired into all DROP render sites (suggested moves "
+      "+ empty-slot add + IR stash hunt)",
+      _src.count("div_adjust_tag(") == 4,
       f"count={_src.count('div_adjust_tag(')}")
 
 # ---------------- redraft-only age rule (2026-10-28) ----------------
