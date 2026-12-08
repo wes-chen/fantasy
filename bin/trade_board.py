@@ -1429,6 +1429,37 @@ def kdef_bye_replacement(fa_list, nfl_week, kdef_fp, kdef_byes):
     return min(cands, key=lambda t: (_rank(t) is None, _rank(t) or 0))
 
 
+def kdef_empty_slot_pick(fa_list, claims, nfl_week, kdef_fp, kdef_byes):
+    """Forced pick when NO K/DEF is rostered at all (2026-12-08).
+
+    The K/DEF waiver branch required a current unit (`if mine and
+    _hfa`), so an empty slot — Wesley dropped Brandon McManus Dec 7 to
+    free a waiver slot and had no kicker at all — produced no
+    suggestion and no warning: a guaranteed zero that read as silence.
+    An empty slot is the limiting case of the hurt (#20) and bye
+    (#30) forced replacements, so the pick is the same shape: best
+    healthy FA who is not on bye this week, any rank. Unlike the bye
+    branch, a claim-pending top pick falls through to the next FA
+    (the slot still scores zero while the claim pends). Returns
+    (pick_or_None, n_claimed_skipped) — the count of claim-pending
+    healthy non-bye FAs ranked ahead of the pick (all of them when
+    there is no pick), mirroring pick_waiver_candidate's counting, so
+    the claim-pending skip note stays truthful on a fall-through."""
+    claims = claims or ()
+    avail = [t for t in (fa_list or []) if t[3] not in claims]
+    pick = kdef_bye_replacement(avail, nfl_week, kdef_fp, kdef_byes)
+
+    def _rank(t):
+        r = kdef_fp.get(t[3], (None, None))[0]
+        return (r is None, r or 0)
+
+    skipped = [t for t in (fa_list or [])
+               if t[3] in claims and t[2] not in HURT
+               and kdef_byes.get(t[3]) != nfl_week
+               and (pick is None or _rank(t) < _rank(pick))]
+    return pick, len(skipped)
+
+
 def kdef_keeper(units, kdef_fp):
     """Best-ranked K/DEF unit on the roster (the keeper) — 2026-11-16.
 
@@ -3116,7 +3147,59 @@ def main():
                                _sm["reserve_ids"], _sm["drop_needed"])
             _hfa = next(((v, n, i, s) for v, n, i, s
                          in fa_by_pos[pos] if i not in HURT), None)
-            if mine and _hfa:
+            if not mine:
+                # 2026-12-08: no unit rostered at all — an empty slot
+                # scores zero every week until filled, but the branch
+                # below needs a current unit to compare against, so it
+                # stayed silent (Wesley had no kicker after dropping
+                # McManus Dec 7). Forced add, same pick as the bye
+                # replacement; the DROP is the cheapest droppable
+                # bench player when the roster is FULL.
+                _rep_e, _claimed_e = kdef_empty_slot_pick(
+                    fa_by_pos[pos], claims, nfl_week, kdef_fp, kdef_byes)
+                _claimed_skipped += _claimed_e
+                if _rep_e:
+                    _, _fan_e, _, _fapid_e = _rep_e
+                    _pe = _path(_fapid_e)
+                    _empty = (f"you have no {pos} rostered "
+                              f"(empty slot scores zero)")
+                    if not _sm["drop_needed"]:
+                        _ln = (f"  ADD {_fan_e} ({pos}) — {_empty}; "
+                               f"no drop needed (open bench slot)"
+                               + _pathtag(_pe, _fapid_e))
+                        sug.append((0, 0, 0, True, _fapid_e, _pe,
+                                    attach_plan_note(_ln, _fapid_e,
+                                                     None, plans)))
+                    elif _drop_pool:
+                        _dp_e = _drop_pool[0]
+                        _creates_e = creates_coverage_gap(
+                            pos, _dp_e, me["bypos"], base_slots,
+                            flex_slots, _inj_of, num_teams, is_sf,
+                            _cov_gap_poses)
+                        _creates_tag_e = "".join(
+                            f" [CREATES {p} COVERAGE GAP]"
+                            for p in _creates_e)
+                        _ln = (f"  ADD {_fan_e} ({pos}) / "
+                               f"DROP {_dp_e['name']} "
+                               f"({_dp_e['pos']},{_dp_e['val']}) — "
+                               f"{_empty}"
+                               + _pathtag(_pe, _fapid_e)
+                               + _creates_tag_e
+                               + div_adjust_tag(_dp_e))
+                        sug.append((0, 0,
+                                    _dp_e.get("dval", _dp_e["val"]),
+                                    True, _fapid_e, _pe,
+                                    attach_plan_note(_ln, _fapid_e,
+                                                     _dp_e["id"], plans)))
+                    else:
+                        _ln = (f"  ADD {_fan_e} ({pos}) — {_empty}; "
+                               f"roster FULL and no droppable bench — "
+                               f"a drop is required first"
+                               + _pathtag(_pe, _fapid_e))
+                        sug.append((0, 0, 0, True, _fapid_e, _pe,
+                                    attach_plan_note(_ln, _fapid_e,
+                                                     None, plans)))
+            elif _hfa:
                 _, _fan, _, _fapid = _hfa
                 # The current unit is the keeper (best FP-ROS rank),
                 # not roster order: K/DEF carry no FantasyCalc value,
@@ -3234,7 +3317,10 @@ def main():
                             _p,
                             attach_plan_note(_ln, fapid, b["id"], plans)))
                 break
-    sug.sort(key=lambda t: t[0], reverse=True)
+    # Forced moves (hurt / bye / empty-slot K/DEF) sort first: they
+    # carry edge 0, and edge-desc alone could push a zero-scoring slot
+    # off the printed top-5 behind ordinary value churn.
+    sug.sort(key=lambda t: (t[3], t[0]), reverse=True)
     # E14: validate slot arithmetic before emitting — the 9/23 Rodgers
     # "no drop needed" advice was built on a bad roster read (Pacheco was
     # already in reserve; the roster was full). Live counts, not memory.
