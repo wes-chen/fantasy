@@ -189,6 +189,35 @@ week, any rank (`kdef_bye_replacement()`). No fall-through to the
 upgrade gate: a bye-week FA scores zero too. When every healthy FA is
 also on bye, no swap is named — the tag still warns.
 
+### Empty K/DEF slot forced add (2026-12-08)
+
+The limiting case of #20/#30: NO unit rostered at all. Wesley dropped
+Brandon McManus on Dec 7 to free a waiver slot and had no kicker; the
+K/DEF waiver branch required a current unit to compare against
+(`if mine and _hfa`), so the board printed `K: (none rostered)` in
+YOUR ROSTER and then said nothing — a guaranteed zero reading as
+silence. `kdef_empty_slot_pick()` reuses the bye-replacement pick
+(best healthy FA not on bye this week, any rank) with one difference:
+a claim-pending top pick falls through to the next FA, because the
+slot scores zero while the claim pends (the bye branch instead skips
+the position). Claim-pending FAs ranked ahead of the pick are counted
+into the claim-pending skip note, mirroring `pick_waiver_candidate` —
+the first suite run caught the fall-through silently eating that
+note (the pending-claims fixture's suppression target became the
+empty-slot kicker). The move line reads "ADD X
+(K) / DROP Y — you have no K rostered (empty slot scores zero)"; the
+DROP is the cheapest droppable bench player from the shared pool
+(creates-gap and divergence tags apply) when the roster is FULL, no
+drop when a bench slot is open, and an explicit "a drop is required
+first" when FULL with no droppable bench. Forced moves (hurt / bye /
+empty) now sort ahead of value-edge churn in the suggested moves:
+they carry edge 0, so edge-desc alone could push a zero-scoring slot
+off the printed top-5. Same run, test-only: the #19 fairness-gap pin
+went deadline-aware — snapusa's Week 13 deadline has passed too, so
+both boards print only the suppression note and the pin's
+rows-or-no-fits-stub condition red on a correct board (the Nov 24
+deadline pass missed it while snapusa still had live rows).
+
 ### Teamless players never surface on waiver lines (2026-11-11)
 
 Sleeper keeps cut players `active: true` with `team: null` (verified
