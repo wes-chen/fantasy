@@ -189,6 +189,24 @@ week, any rank (`kdef_bye_replacement()`). No fall-through to the
 upgrade gate: a bye-week FA scores zero too. When every healthy FA is
 also on bye, no swap is named — the tag still warns.
 
+Cover suppresses the forced replacement (2026-12-09): both forced
+branches (#20 hurt, #30 bye) priced only the keeper, so the Dec 8
+weekend-warriors board read "ADD Ka'imi Fairbairn (K) / DROP Brandon
+Aubrey (K) — your K is on bye W14 (scores zero)" while Tyler Bass
+(FP-ROS #7, bye passed) was rostered precisely to cover Aubrey's bye.
+The slot was never scoring zero, and the move would have dropped the
+#3 ROS kicker (set-and-forget) for a one-week fill already owned —
+`duplicate_kdef_drops()` already treated the duplicate as cover, the
+suggestion branch did not. `kdef_cover()` returns the first other
+unit that can start this week (not HURT, not on bye; Questionable is
+playable); with cover present there is no forced move and no
+fall-through to the upgrade gate (that gate drops the keeper too).
+Same run, test-only: the teamless-waiver pin's name→team map let a
+teamless namesake overwrite a teamed one (Antonio Williams WR WAS
+13301 vs teamless RB 7203, DB order decided) and red-flagged a teamed
+top-FA player; a teamed namesake now always wins the name, mirroring
+`fp_collision_key`.
+
 ### Empty K/DEF slot forced add (2026-12-08)
 
 The limiting case of #20/#30: NO unit rostered at all. Wesley dropped
