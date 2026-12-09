@@ -154,7 +154,13 @@ unit, so the empty slot read as silence — now "you have no K rostered
 (empty slot scores zero)" with the same best healthy non-bye pick,
 claim-pending picks falling through, DROP = cheapest droppable bench
 when FULL; forced moves sort ahead of value churn so a zero slot never
-falls off the printed top-5); and the mirror case — a suggested ADD who is himself on bye this
+falls off the printed top-5); but a hurt/on-bye keeper with a healthy
+non-bye duplicate rostered gets NO forced replacement (2026-12-09: the
+WW board said "DROP Aubrey — your K is on bye W14 (scores zero)" while
+Bass was rostered to cover that bye — the slot never scored zero, and
+the move dropped the #3 set-and-forget kicker for a fill already owned;
+no fall-through to the upgrade gate either, it drops the keeper too);
+and the mirror case — a suggested ADD who is himself on bye this
 week carries [ON BYE W.. — scores zero this week] on the move line, so a
 Monday claim for a player who can't start Sunday says so (tag only, never
 a veto: the player can still be the right claim for rest-of-season value),
