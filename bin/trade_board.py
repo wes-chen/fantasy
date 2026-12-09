@@ -1488,6 +1488,32 @@ def kdef_keeper(units, kdef_fp):
     return min(units, key=_rank)
 
 
+def kdef_cover(units, cur_id, players, kdef_byes, nfl_week):
+    """Rostered cover for a hurt/on-bye K/DEF keeper (2026-12-09).
+
+    The forced-replacement branches (#20 hurt, #30 bye) priced only
+    the keeper: the Dec 8 weekend-warriors board read "ADD Ka'imi
+    Fairbairn (K) / DROP Brandon Aubrey (K) — your K is on bye W14
+    (scores zero)" while Tyler Bass (FP-ROS #7, bye already passed)
+    was rostered precisely to cover Aubrey's bye — the slot was never
+    scoring zero, and the move would have dropped the #3 ROS kicker
+    (Wesley's set-and-forget) for a one-week fill he already owned.
+    duplicate_kdef_drops() already knew the duplicate is the cover
+    when the keeper is hurt/on bye; the suggestion branch did not.
+    Returns the first other unit that can actually start this week
+    (not HURT, not on bye; Questionable is playable), or None.
+    """
+    for u in units or []:
+        uid = str(u.get("sid") or u.get("id") or "")
+        if not uid or uid == str(cur_id):
+            continue
+        inj = ((players.get(uid, {}) or {}).get("injury_status") or "")
+        if inj in HURT or kdef_byes.get(uid) == nfl_week:
+            continue
+        return u
+    return None
+
+
 def pick_waiver_candidate(cands, claims, usage, key_of, nfl_week):
     """First waiver ADD candidate at a position that passes every veto.
 
@@ -3206,19 +3232,26 @@ def main():
                 # so the val sort above is a no-op and mine[0] was
                 # whichever unit happened to be listed first.
                 cur = kdef_keeper(mine, kdef_fp)
-                if _fapid in claims and kdef_byes.get(cur["id"]) != nfl_week:
-                    # pending-claim registry (Oct 13-16 Chase lesson): he
-                    # already filed for this player — never re-recommend.
-                    # Exempt when his current unit is on bye this week:
-                    # the bye replacement is picked independently of the
-                    # top FA below, and its own claim status is checked
-                    # in the bye branch.
-                    _claimed_skipped += 1
-                    continue
                 cur_inj = ((players.get(cur["id"], {}) or {})
                            .get("injury_status") or "")
+                # 2026-12-09: a healthy non-bye duplicate already covers
+                # a hurt/on-bye keeper (Bass for Aubrey's W14 bye) — the
+                # slot is not scoring zero, so no forced replacement.
+                _cover = kdef_cover(mine, cur["id"], players,
+                                    kdef_byes, nfl_week)
+                if _fapid in claims and not (
+                        kdef_byes.get(cur["id"]) == nfl_week
+                        and not _cover):
+                    # pending-claim registry (Oct 13-16 Chase lesson): he
+                    # already filed for this player — never re-recommend.
+                    # Exempt when his current unit is on bye this week
+                    # with no cover: the bye replacement is picked
+                    # independently of the top FA below, and its own
+                    # claim status is checked in the bye branch.
+                    _claimed_skipped += 1
+                    continue
                 _p = _path(_fapid)
-                if cur_inj in HURT:
+                if cur_inj in HURT and not _cover:
                     # forced replacement: a hurt starter must be replaced —
                     # edge is 0 but NF-01 never flags a forced move
                     _ln = (f"  ADD {_fan} ({pos}) / "
@@ -3230,7 +3263,7 @@ def main():
                     sug.append((0, 0, cur["val"], True, _fapid, _p,
                                 attach_plan_note(_ln, _fapid, cur["id"],
                                                  plans)))
-                elif kdef_byes.get(cur["id"]) == nfl_week:
+                elif kdef_byes.get(cur["id"]) == nfl_week and not _cover:
                     # #30: a K/DEF on bye scores zero but is neither hurt
                     # nor a decisive-upgrade case, so the old code stayed
                     # silent (the Oct 23 JAX Week-7 bye was handled by
@@ -3252,6 +3285,12 @@ def main():
                                                      cur["id"], plans)))
                     elif _rep:
                         _claimed_skipped += 1
+                elif cur_inj in HURT or kdef_byes.get(cur["id"]) == nfl_week:
+                    # Keeper hurt/on bye but covered (2026-12-09): the
+                    # duplicate starts this week. No forced move, and no
+                    # fall-through to the upgrade gate either — that
+                    # gate drops the keeper, the exact trap avoided.
+                    pass
                 else:
                     _fa_rank = kdef_fp.get(_fapid, (None, None))[0]
                     _cur_rank = kdef_fp.get(cur["id"], (None, None))[0]
