@@ -397,6 +397,48 @@ check("empty-slot: wired into the K/DEF waiver branch (pick + line) "
       and "you have no {pos} rostered" in _src_es
       and "sug.sort(key=lambda t: (t[3], t[0])" in _src_es)
 
+# ---------------- K/DEF cover suppresses forced replacement (2026-12-09) --
+# Dec 8 WW board: "ADD Fairbairn / DROP Aubrey — your K is on bye W14
+# (scores zero)" while Bass (#7, bye passed) was rostered to cover
+# Aubrey's bye. The slot never scored zero; the move dropped the #3
+# set-and-forget kicker for a fill Wesley already owned.
+_COV_UNITS = [{"id": "k1", "name": "KeeperK", "pos": "K", "val": 0},
+              {"id": "k2", "name": "CoverK", "pos": "K", "val": 0}]
+_COV_PLAYERS = {"k1": {"injury_status": ""}, "k2": {"injury_status": ""}}
+check("kdef-cover: healthy non-bye duplicate covers the keeper",
+      tb.kdef_cover(_COV_UNITS, "k1", _COV_PLAYERS,
+                    {"k1": 14, "k2": 7}, 14)["id"] == "k2")
+check("kdef-cover: duplicate on bye the same week is no cover",
+      tb.kdef_cover(_COV_UNITS, "k1", _COV_PLAYERS,
+                    {"k1": 14, "k2": 14}, 14) is None)
+check("kdef-cover: hurt duplicate is no cover",
+      tb.kdef_cover(_COV_UNITS, "k1",
+                    {"k1": {"injury_status": ""},
+                     "k2": {"injury_status": "Out"}},
+                    {"k1": 14, "k2": 7}, 14) is None)
+check("kdef-cover: Questionable duplicate still covers (playable)",
+      tb.kdef_cover(_COV_UNITS, "k1",
+                    {"k1": {"injury_status": "Out"},
+                     "k2": {"injury_status": "Questionable"}},
+                    {"k1": 14, "k2": 7}, 14)["id"] == "k2")
+check("kdef-cover: lone keeper has no cover; empty/None degrade",
+      tb.kdef_cover(_COV_UNITS[:1], "k1", _COV_PLAYERS,
+                    {"k1": 14}, 14) is None
+      and tb.kdef_cover([], "k1", _COV_PLAYERS, {}, 14) is None
+      and tb.kdef_cover(None, "k1", _COV_PLAYERS, {}, 14) is None)
+check("kdef-cover: keeper never covers himself; sid-keyed units resolve",
+      tb.kdef_cover([{"sid": "k1", "name": "KeeperK"}], "k1",
+                    _COV_PLAYERS, {}, 14) is None
+      and tb.kdef_cover([{"sid": "k1", "name": "KeeperK"},
+                         {"sid": "k2", "name": "CoverK"}], "k1",
+                        _COV_PLAYERS, {"k2": 7}, 14)["sid"] == "k2")
+check("kdef-cover: wired into both forced branches, no upgrade "
+      "fall-through when covered",
+      _src_es.count("kdef_cover(") == 2
+      and "if cur_inj in HURT and not _cover:" in _src_es
+      and "and not _cover:" in _src_es
+      and "Keeper hurt/on bye but covered" in _src_es)
+
 # ---------------- suggested-move bye-week tag (2026-10-26) ----------------
 # The top-FA lines already showed [bye N]; the suggested-move lines did
 # not, so the actionable line hid a bye-week ADD. Tag only, never a veto.
@@ -3346,7 +3388,14 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
         if not isinstance(_p_tl, dict):
             continue
         _nm_tl = fi.def_display_name(str(_pid_tl), _pl_tl)
-        if _nm_tl:
+        # Name collisions (2026-12-09): Antonio Williams is both a WAS
+        # WR (13301, the top-FA line's player after Wesley dropped him)
+        # and a teamless RB (7203) — plain overwrite let whichever came
+        # last in DB order decide, and the teamless entry red-flagged a
+        # teamed player. A teamed namesake always wins the name, same
+        # rule as fp_collision_key; the engine itself filters by sid.
+        if _nm_tl and (_nm_tl not in _name2team_tl
+                       or _p_tl.get("team")):
             _name2team_tl[_nm_tl] = _p_tl.get("team")
     _tl_bad = []
     for _ln_tl in out.splitlines():
