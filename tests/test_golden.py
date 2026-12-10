@@ -453,10 +453,48 @@ check("bye tag: string bye coerced, garbage never tags",
       tb.on_bye_this_week_tag("8", 8).startswith(" [ON BYE W8")
       and tb.on_bye_this_week_tag("x", 8) == "")
 _src = open(os.path.join(SKILL, "bin", "trade_board.py")).read()
-check("bye tag: wired into all suggestion + proposal-line constructions "
-      "(def + skill, K/DEF hurt, K/DEF upgrade, 1-for-1 swap, 2-for-1)",
-      _src.count("on_bye_this_week_tag(") >= 6,
+# 2026-12-10: proposal rows get the tag via _btag/bye_tag now, so the
+# direct on_bye_this_week_tag call sites are the suggested-move lines
+# (skill, K/DEF hurt, K/DEF upgrade) plus bye_tag itself.
+check("bye tag: wired into suggestion constructions + bye_tag "
+      "(def + bye_tag, skill, K/DEF hurt, K/DEF upgrade)",
+      _src.count("on_bye_this_week_tag(") >= 5,
       f"count={_src.count('on_bye_this_week_tag(')}")
+
+# ---------------- actionable bye tag (2026-12-10) ----------------
+# Week-14 boards printed every past bye forever ([BYE-STACK W5/W6/W7]
+# noise) while Dak/Javonte/Lamb, on bye THIS week, carried only a bare
+# [bye 14] on roster lines. bye_tag: past -> nothing, current ->
+# [bye N] + explicit scores-zero, future -> [bye N]; stack only on
+# current/future. _btag is the single wiring point (roster all
+# positions, top-FA lines, both proposal sides).
+check("bye_tag: past bye renders nothing, stack or not",
+      tb.bye_tag(6, 14) == "" and tb.bye_tag(6, 14, 5) == "")
+check("bye_tag: current bye carries explicit scores-zero tag",
+      tb.bye_tag(14, 14) == "[bye 14] [ON BYE W14 \u2014 scores zero "
+      "this week]")
+check("bye_tag: current bye + stack carries both warnings",
+      tb.bye_tag(14, 14, 2) == "[bye 14] [BYE-STACK W14] "
+      "[ON BYE W14 \u2014 scores zero this week]")
+check("bye_tag: future bye bare, stack at 2+ only",
+      tb.bye_tag(15, 14) == "[bye 15]"
+      and tb.bye_tag(15, 14, 1) == "[bye 15]"
+      and tb.bye_tag(15, 14, 3) == "[bye 15] [BYE-STACK W15]")
+check("bye_tag: missing/garbage bye never tags; string coerced",
+      tb.bye_tag(None, 14) == "" and tb.bye_tag("x", 14) == ""
+      and tb.bye_tag(0, 14) == ""
+      and tb.bye_tag("14", 14).startswith("[bye 14] [ON BYE W14"))
+check("bye_tag: unknown current week degrades to bare tag",
+      tb.bye_tag(6, None) == "[bye 6]"
+      and tb.bye_tag(6, "x", 2) == "[bye 6] [BYE-STACK W6]")
+check("bye_tag: _btag is the single wiring point (kdef fallback, "
+      "no duplicate swap/K-DEF tag)",
+      "return bye_tag(b, nfl_week, my_bye_counts.get(b, 0))" in _src
+      and "or kdef_byes.get(x[\"id\"])" in _src
+      and "_obt" not in _src and "_onbye" not in _src)
+check("bye_tag: audit lists upcoming weeks only",
+      "_upcoming = {b: n for b, n in bye_groups.items()" in _src
+      and "(no upcoming byes)" in _src)
 
 # ---------------- swap-row injury tag (2026-11-03) ----------------
 # Proposal rows printed clean names even for an injured incoming player
@@ -3723,7 +3761,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
             if _unit30 is None:
                 _bad30.append(f"{_nm30} not on roster line")
                 continue
-            _tagged30 = f"[ON BYE W{_wk30}]" in _unit30
+            _tagged30 = f"[ON BYE W{_wk30}" in _unit30
             if _tagged30 != (_bye30 == _wk30):
                 _bad30.append(f"{_nm30} bye={_bye30} week={_wk30} "
                               f"tagged={_tagged30}")
@@ -3985,7 +4023,7 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
                 _skippedsw += 1
                 continue
             _checkedsw += 1
-            _tagged = f"[ON BYE W{_wksw}" in _ln
+            _tagged = f"[ON BYE W{_wksw}" in _seg
             if _tagged != (int(_mb.group(1)) == _wksw):
                 _badsw.append(f"incoming bye={_mb.group(1)} "
                               f"week={_wksw} tagged={_tagged}: "
@@ -4542,6 +4580,29 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
               % (tag, _tagw, len(_names)),
               _got >= len(_names),
               f"audit={_names}, roster tag hits={_got}")
+    # Actionable bye tag (2026-12-10) live pin: no past-week bye tag
+    # anywhere on the board, the audit lists no past week, and every
+    # roster player on bye this week carries the explicit tag (the
+    # [bye W] count and [ON BYE W] count in YOUR ROSTER must match —
+    # Dak/Javonte snapusa and Lamb/Aubrey WW are the W14 firing case).
+    _wkbt2 = int(re.search(r"NFL Week (\d+) \|", out).group(1))
+    _past_byes = [int(w) for w in
+                  re.findall(r"\[bye (\d+)\]", out)
+                  + re.findall(r"\[BYE-STACK W(\d+)\]", out)
+                  if int(w) < _wkbt2]
+    _past_audit = [int(w) for w in
+                   re.findall(r"^\s*Week (\d+):", _audit_sec, re.M)
+                   if int(w) < _wkbt2]
+    _ros_bye_now = _roster_sec.count(f"[bye {_wkbt2}]")
+    _ros_on_bye = _roster_sec.count(f"[ON BYE W{_wkbt2}")
+    check(f"{tag}: bye_tag live — no past-week bye/stack/audit tags "
+          f"(week {_wkbt2})",
+          not _past_byes and not _past_audit,
+          f"past tags={_past_byes} past audit={_past_audit}")
+    check(f"{tag}: bye_tag live — roster [ON BYE] count matches "
+          f"current-bye count ({_ros_on_bye}/{_ros_bye_now})",
+          _ros_on_bye == _ros_bye_now,
+          f"roster section: {_roster_sec[:200]!r}")
     # G5 gate: the weight lines print iff Week >= 5 AND the nflverse
     # fetch produced multipliers (G1 degrades -> no multipliers).
     # E12 (from Week 8): the small league's band widens to x0.7-1.3
