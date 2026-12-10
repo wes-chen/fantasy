@@ -1619,6 +1619,40 @@ def on_bye_this_week_tag(bye_week, nfl_week):
     return ""
 
 
+def bye_tag(bye_week, nfl_week, stack_count=0):
+    """Actionable bye tag for roster / top-FA / proposal lines
+    (2026-12-10).
+
+    Only a current or future bye can change a decision. The old _btag
+    printed every bye forever: in NFL Week 14 the snapusa roster read
+    Gibbs [bye 6] [BYE-STACK W6], Mariota [bye 7] [BYE-STACK W7] etc.
+    — a wall of dead warnings — while Dak Prescott and Javonte
+    Williams, actually on bye THIS week, carried only a bare [bye 14]
+    (the explicit [ON BYE] tag existed only for roster K/DEF, waiver
+    ADDs, and incoming swap players). A reader scanning for who scores
+    zero Sunday had to filter past noise and do the week arithmetic
+    himself. Now: a past bye renders nothing; a current bye renders
+    [bye N] plus the explicit scores-zero tag; a future bye renders
+    [bye N]. [BYE-STACK WN] (2+ of Wesley's players share the week)
+    rides along only on current/future byes. Unknown current week
+    degrades to the old bare tag — never hide a bye we cannot date."""
+    try:
+        b = int(bye_week)
+    except (TypeError, ValueError):
+        return ""
+    if not b:
+        return ""
+    try:
+        wk = int(nfl_week) if nfl_week is not None else None
+    except (TypeError, ValueError):
+        wk = None
+    if wk is not None and b < wk:
+        return ""
+    stack = (" [BYE-STACK W%d]" % b) if (stack_count or 0) >= 2 else ""
+    on_bye = on_bye_this_week_tag(b, wk)
+    return f"[bye {b}]{stack}{on_bye}"
+
+
 def injury_tag(inj):
     """[!STATUS] tag for a Sleeper injury designation (2026-11-03).
 
@@ -2113,11 +2147,14 @@ def main():
     my_bye_counts = {}  # filled just below, before YOUR ROSTER prints
 
     def _btag(x):
-        b = fp.get(x["id"], (None, None, None))[0]
-        if not b:
-            return ""
-        stack = (" [BYE-STACK W%d]" % b) if my_bye_counts.get(b, 0) >= 2 else ""
-        return f"[bye {b}]{stack}"
+        # 2026-12-10: actionable byes only (bye_tag) — past byes render
+        # nothing, a current bye carries the explicit scores-zero tag
+        # on every surface _btag touches (roster all positions, top-FA
+        # lines, both sides of proposal rows). K/DEF bye falls back to
+        # kdef_byes when the overall FP feed omits the unit.
+        b = fp.get(x["id"], (None, None, None))[0] \
+            or kdef_byes.get(x["id"])
+        return bye_tag(b, nfl_week, my_bye_counts.get(b, 0))
 
     def _vtag(x):
         # 2026-10-10: chip's FantasyCalc value moved >=10% since the
@@ -2149,15 +2186,13 @@ def main():
         lsig = low_signal_lateral(fdisplay(mine["id"]),
                                   fdisplay(theirs["id"]), delta,
                                   mine["val"], theirs["val"])
-        # 2026-11-02: mirror of the 2026-10-26 suggested-move tag — the
-        # row already prints [bye N] for the incoming player, but only
-        # the explicit tag says he scores zero THIS week (live case:
-        # the top snapusa row's Chris Olave, [bye 8] in NFL Week 8).
-        _obt = on_bye_this_week_tag(
-            fp.get(theirs["id"], (None, None, None))[0], nfl_week)
+        # 2026-11-02 / 2026-12-10: the incoming player's current bye
+        # carries the explicit scores-zero tag via _btag (bye_tag) —
+        # a bare [bye N] needs the reader to know the current week
+        # (live case: Chris Olave, [bye 8] in NFL Week 8).
         return (delta, f"  you send {mine['name']} ({mine['val']}, {mlo}-{mhi}){_btag(mine)}{_vtag(mine)}{_itag(mine)}"
                        f" -> {partner}; "
-                       f"you get {theirs['name']} ({theirs['val']}, {tlo}-{thi}){_btag(theirs)}{_vtag(theirs)}{_itag(theirs)}{_obt} "
+                       f"you get {theirs['name']} ({theirs['val']}, {tlo}-{thi}){_btag(theirs)}{_vtag(theirs)}{_itag(theirs)} "
                        f"[lineup {delta:+.0f}{fit}]"
                        f"{f'[their lineup {pdelta:+.0f}]' if pdelta is not None else ''}[gap {gap:.0%}|"
                        f"{fairness_band(gap)}]{thin}{tag}{lsig}")
@@ -2237,13 +2272,11 @@ def main():
         pls = me["bypos"].get(p, [])
         def _kd_fmt(x):
             _r = kdef_fp.get(x["id"], (None, None))[0]
-            # #30: a rostered K/DEF on bye this week scores zero — tag it
-            # at a glance, next to the bye-week info, not buried in the
-            # audit below (the Oct 23 JAX Week-7 bye was caught by hand).
-            _onbye = ("[ON BYE W%d]" % nfl_week
-                      if kdef_byes.get(x["id"]) == nfl_week else "")
+            # #30 / 2026-12-10: a rostered K/DEF on bye this week
+            # scores zero — _btag (bye_tag, kdef_byes fallback) tags
+            # it at a glance, same as every other roster position.
             return (f"{x['name']}({'FP-ROS #' + str(_r) if _r else 'unpriced'})"
-                    f"{_btag(x)}{_onbye}{_itag(x)}{ptag_of(x['id'])}"
+                    f"{_btag(x)}{_itag(x)}{ptag_of(x['id'])}"
                     + ("[ON-BLOCK: pending offer to %s]"
                        % onblock[x["id"]]["partner"]
                        if x["id"] in onblock else ""))
@@ -2307,12 +2340,20 @@ def main():
     if not fp:
         print("  (skipped: no FantasyPros data)")
     else:
-        for b in sorted(bye_groups):
-            names = bye_groups[b]
+        # 2026-12-10: upcoming byes only — a past cluster cannot be
+        # avoided and only buries the current/future weeks (Week 14
+        # boards listed W5/W6/W11 clusters as CLUSTER warnings).
+        _upcoming = {b: n for b, n in bye_groups.items()
+                     if isinstance(b, int)
+                     and (not nfl_week or b >= nfl_week)}
+        for b in sorted(_upcoming):
+            names = _upcoming[b]
             flag = "  <-- CLUSTER (avoid adding more)" if len(names) >= 3 else ""
             print(f"  Week {b}: {', '.join(names)}{flag}")
         if not bye_groups:
             print("  (no bye data matched)")
+        elif not _upcoming:
+            print("  (no upcoming byes)")
     print()
     print("=== BYE-CRATER FORECAST (G9: next 4 weeks) ===")
     try:
@@ -2664,14 +2705,13 @@ def main():
             alo, ahi = value_range(a["val"], ftrend(a["id"]))
             blo, bhi = value_range(b["val"], ftrend(b["id"]))
             tlo, thi = value_range(theirs["val"], ftrend(theirs["id"]))
-            # 2026-11-02: same incoming-on-bye-this-week tag as 1-for-1s.
-            _obt = on_bye_this_week_tag(
-                fp.get(theirs["id"], (None, None, None))[0], nfl_week)
+            # 2026-11-02 / 2026-12-10: same incoming-on-bye tag as
+            # 1-for-1s, via _btag (bye_tag).
             return (delta,
                     f"  you send {a['name']} ({a['val']}, {alo}-{ahi}){_itag(a)} + "
                     f"{b['name']} ({b['val']}, {blo}-{bhi}){_itag(b)}{_btag(a)}{_vtag(a)}{_btag(b)}{_vtag(b)} -> "
                     f"{partner}; you get {theirs['name']} "
-                    f"({theirs['val']}, {tlo}-{thi}){_btag(theirs)}{_vtag(theirs)}{_itag(theirs)}{_obt} "
+                    f"({theirs['val']}, {tlo}-{thi}){_btag(theirs)}{_vtag(theirs)}{_itag(theirs)} "
                     f"[lineup {delta:+.0f}{fit}]"
                     f"{f'[their lineup {pdelta:+.0f}]' if pdelta is not None else ''}[gap vs combined "
                     f"{gap:.0%}|{fairness_band(gap)}][frees 1 slot]{tag}")
