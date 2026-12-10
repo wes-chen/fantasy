@@ -16,12 +16,15 @@ profiles mined from those deals (G2 — who buys/sells which positions,
 how often, net FantasyCalc value), team needs vs effective starting
 slots, a playoff-odds + schedule-luck line from the weekly snapshot
 (G4 Monte Carlo playoff probabilities, G7 all-play expected wins vs
-actual), Wesley's roster by value (with FantasyPros bye weeks — 2+ players on the
-same bye carry a `[BYE-STACK W..]` warning right in the roster lines — and,
-from Week 5, G5 playoff-schedule tags `[P+]`/`[P-]` weighting the W15-17
-slate x0.9-1.1). K and DEF get their own roster lines, priced by
-FantasyPros ROS rank like the waiver lines, with an [ON BYE W..] tag when
-the unit's bye is this week (#30); every roster line (all six positions)
+actual), Wesley's roster by value (with FantasyPros bye weeks — actionable
+byes only, 2026-12-10: a past bye renders nothing, a current bye carries
+`[ON BYE W.. — scores zero this week]` on every roster line (all six
+positions), top-FA line, and both sides of a proposal row, and 2+ players
+on the same current/future bye carry a `[BYE-STACK W..]` warning right in
+the roster lines; the bye-week audit likewise lists upcoming weeks only —
+and, from Week 5, G5 playoff-schedule tags `[P+]`/`[P-]` weighting the
+W15-17 slate x0.9-1.1). K and DEF get their own roster lines, priced by
+FantasyPros ROS rank like the waiver lines (#30); every roster line (all six positions)
 and every hole-creating line carries the player's Sleeper injury
 designation as `[!STATUS]` (2026-11-04 mirror of the swap-row tag); a defense renders as
 "San Francisco 49ers DEF" (Sleeper stores DEFs with full_name=None, and
