@@ -992,3 +992,47 @@ ghost + non-startable handling, 2 call sites + legend pin) and live
 pins per league (hole-tag biconditional off TEAM NEEDS counts +
 effective slots + the players DB; starter-send firing pin from the
 raw-value lineup — vacuous when no starter deal clears the gates).
+
+## Actionable bye tag (2026-12-10)
+
+`_btag` printed every FantasyPros bye forever, so the Week-14 boards
+carried a wall of dead warnings — Gibbs `[bye 6] [BYE-STACK W6]`,
+Mahomes/Walker/Hubbard `[BYE-STACK W5]`, audit CLUSTER flags for
+W5/W6/W11 — while the players actually on bye THIS week (Dak Prescott
+and Javonte Williams in snapusa, CeeDee Lamb in weekend warriors)
+carried only a bare `[bye 14]`: the explicit `[ON BYE]` tag existed
+only for roster K/DEF (#30), suggested ADDs (2026-10-26), and incoming
+swap players (2026-11-02). Scanning for who scores zero Sunday meant
+filtering past noise and doing the week arithmetic by hand, in the
+exact weeks (playoff push, both trade deadlines passed) where the
+roster/waiver surfaces are the whole board.
+
+New pure helper `tb.bye_tag(bye_week, nfl_week, stack_count=0)`:
+past bye -> `""` (stack or not); current bye -> `[bye N]` plus
+`[ON BYE WN — scores zero this week]`; future bye -> `[bye N]`;
+`[BYE-STACK WN]` rides only on current/future byes at 2+ roster
+mates. Unknown current week degrades to the old bare tag (never hide
+a bye we cannot date); missing/garbage bye renders nothing. `_btag`
+is the single wiring point — roster lines all six positions (K/DEF
+bye falls back to `kdef_byes` when the overall FP feed omits the
+unit), top-FA lines (WW's top-FA Dak Prescott now reads ON BYE W14
+before anyone claims him), and both sides of 1-for-1 / 2-for-1 rows
+(the sent side tags its own current bye too; the old duplicate
+`_obt`/`_onbye` appends are gone). Suggested-move lines keep their
+own `on_bye_this_week_tag` append (they never used `_btag` for the
+ADD). The BYE WEEK AUDIT lists upcoming weeks only, printing
+`(no upcoming byes)` when every bye has passed; header unchanged for
+the Tuesday parser.
+
+Golden tests: 8 `bye_tag` unit/wiring checks (past/current/future/
+stack/missing/string/unknown-week, single-wiring-point + audit
+source pins), the #30 pin updated to the new tag format, the
+swap-row pin made segment-scoped (the sent side can now carry its
+own ON BYE), and a live pin per league: no past-week
+`[bye N]`/`[BYE-STACK WN]`/audit week anywhere on the board, and the
+roster `[ON BYE W]` count equals the roster `[bye W]` count.
+
+Queued-item note: the trending-velocity teamless filter reached its
+Dec 10 retire date still unfired (today's trending names all teamed;
+both trade deadlines passed, trending is a waiver-only surface) —
+retired, not built. Reopen only if a teamless name actually trends.
