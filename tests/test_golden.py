@@ -5540,7 +5540,8 @@ check("NF-01: WW slot line self-consistent",
 # --- G1: usage-gap radar live-section check ---
 _G1 = _section(out_snap, "=== USAGE-GAP RADAR (G1")
 _cand = [ln for ln in _G1
-         if any(k in ln for k in ("HOLD (", "SHOP (", "TARGET (", "WIRE ("))]
+         if any(k in ln for k in ("HOLD (", "SHOP (", "TARGET (", "WIRE (",
+                                  "REGRESSION RISK ("))]
 check("G1: radar emits named candidates with usage-vs-output evidence "
       "(or an honest stub)",
       (_cand and all("usage-implied" in ln and "(gap " in ln
@@ -5952,6 +5953,39 @@ check("deadline gate: garbage input never suppresses",
       tb.proposals_suppressed(None, 11) is False
       and tb.proposals_suppressed("x", 11) is False)
 
+# Post-deadline trade-framing cleanup (2026-12-11): HOLE-CREATING and
+# G1 TARGET were still printing trade lines after both deadlines
+# passed; SHOP and the divergence labels still said sell/buy-low.
+# Divergence labels relabel post-deadline (signal kept, dead action
+# removed); pre-deadline labels are byte-identical to before.
+_dv_bypos = {"RB": [{"id": "dv1", "name": "Undervalued Back"},
+                    {"id": "dv2", "name": "Overvalued Back"}]}
+_dv_fp = {"dv1": (None, 10, None), "dv2": (None, 60, None)}
+_dv_fval = {"dv1": (500, 5, 40, 0, False),
+            "dv2": (500, 5, 20, 0, False)}
+_dv_pre, _ = tb.value_divergences(_dv_bypos, _dv_fp, _dv_fval, {},
+                                  {"RB": 2})
+_dv_post, _ = tb.value_divergences(_dv_bypos, _dv_fp, _dv_fval, {},
+                                   {"RB": 2}, deadline_passed=True)
+check("post-deadline framing: divergence labels pre-deadline unchanged",
+      any("hold / buy-low window" in ln for ln in _dv_pre)
+      and any("sell-high candidate" in ln for ln in _dv_pre),
+      f"lines: {_dv_pre}")
+check("post-deadline framing: divergence labels drop buy/sell actions",
+      len(_dv_post) == 2
+      and not any("buy-low" in ln or "sell-high" in ln
+                  for ln in _dv_post)
+      and any("ECR HIGHER (calc undervalues: hold)" in ln
+              for ln in _dv_post)
+      and any("no sell — deadline passed" in ln for ln in _dv_post),
+      f"lines: {_dv_post}")
+_src_pd = open(os.path.join(SKILL, "bin", "trade_board.py")).read()
+check("post-deadline framing: G1/HOLE wiring gated on deadline_passed",
+      "REGRESSION RISK (yours, TD luck" in _src_pd
+      and "TARGET line(s) suppressed" in _src_pd
+      and "[] if deadline_passed else hole_creating(me)" in _src_pd
+      and "deadline_passed=deadline_passed" in _src_pd)
+
 # Live deadline pin (2026-11-24): the suppression note is present iff
 # the current week is past the league's live deadline — WW passed its
 # Week 11 deadline in Week 12 while snapusa (deadline 13) is still
@@ -5962,6 +5996,12 @@ for _lg12, _o12 in ((SNAPUSA, out_snap), (WW, out_ww)):
     check(f"deadline gate: suppression note matches live deadline {_lg12}",
           ("trade proposals suppressed" in _o12) == (_w12 > _d12),
           f"week={_w12} deadline={_d12}")
+    if _w12 > _d12:
+        check(f"post-deadline framing: no trade lines live {_lg12}",
+              "  SHOP (" not in _o12 and "  TARGET (" not in _o12
+              and "trading him leaves" not in _o12
+              and "sell-high candidate" not in _o12
+              and "buy-low window" not in _o12)
 
 # End-to-end post-deadline branch: in-process board runs with the Sleeper
 # state week faked past each league's own trade deadline (deadline+1 —
@@ -6010,6 +6050,23 @@ try:
               _sw12 == ["  (trade proposals suppressed — trade deadline "
                         "passed; waivers only)"],
               f"section: {_sw12}")
+        try:
+            _h12 = _section(
+                _o12, "=== HOLE-CREATING OPTIONS (persona must price "
+                      "the roster cost) ===")
+        except AssertionError:
+            _h12 = None
+        check(f"post-deadline framing: hole header kept, rows "
+              f"suppressed {_lg12}",
+              _h12 == ["  (trade proposals suppressed — trade deadline "
+                       "passed; waivers only)"],
+              f"section: {_h12}")
+        check(f"post-deadline framing: no SHOP/TARGET/sell lines "
+              f"fake-week {_lg12}",
+              "  SHOP (" not in _o12 and "  TARGET (" not in _o12
+              and "trading him leaves" not in _o12
+              and "sell-high candidate" not in _o12
+              and "buy-low window" not in _o12)
         if _lg12 == WW:
             try:
                 _c12 = _section(
