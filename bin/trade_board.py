@@ -978,7 +978,8 @@ def attach_plan_note(line, add_pid, drop_pid, plans):
             f"say which to keep")
 
 
-def value_divergences(bypos, fp, fval, players, eff_slots):
+def value_divergences(bypos, fp, fval, players, eff_slots,
+                      deadline_passed=False):
     """Value-divergence flags: FantasyPros ECR rank vs FantasyCalc rank.
 
     Returns (lines, injured_excluded): the top-10 flag strings plus a
@@ -1007,9 +1008,19 @@ def value_divergences(bypos, fp, fval, players, eff_slots):
             if inj in HURT:
                 excluded += 1
                 continue
-            lbl = ("ECR HIGHER (calc undervalues: hold / buy-low window)"
-                   if d >= 12 else
-                   "CALC HIGHER (sell-high candidate)")
+            # 2026-12-11: post-deadline there is no buy-low or sell-high
+            # left to execute — the divergence still matters (hold the
+            # undervalued player; the overvalued one is drop-pool
+            # discounted), so relabel the action, keep the signal.
+            if deadline_passed:
+                lbl = ("ECR HIGHER (calc undervalues: hold)"
+                       if d >= 12 else
+                       "CALC HIGHER (calc overvalues: drop-pool discount "
+                       "applies; no sell — deadline passed)")
+            else:
+                lbl = ("ECR HIGHER (calc undervalues: hold / buy-low window)"
+                       if d >= 12 else
+                       "CALC HIGHER (sell-high candidate)")
             # 2026-11-07: divergence lines carry the same [!STATUS]
             # tag as the radar / roster lines. The veto above already
             # excludes Out/IR/Doubtful/Suspended, so a tag here can
@@ -1689,7 +1700,10 @@ def proposals_suppressed(nfl_week, trade_dl):
     surface after Week 11. The gate suppresses the proposal sections
     (headers stay, with a suppression note, so the Tuesday parser's
     header expectations never break); history, refusal, and waiver
-    sections are untouched."""
+    sections are untouched. 2026-12-11: the same gate now also
+    suppresses HOLE-CREATING OPTIONS and G1 TARGET lines and relabels
+    G1 SHOP / divergence sell-high lines — the last trade-framed
+    surfaces still printing after both deadlines passed."""
     try:
         return int(nfl_week) > int(trade_dl)
     except (TypeError, ValueError):
@@ -2381,7 +2395,8 @@ def main():
           "from this section)")
     if fp:
         _div_lines, _div_excl = value_divergences(
-            me["bypos"], fp, fval, players, eff_slots)
+            me["bypos"], fp, fval, players, eff_slots,
+            deadline_passed=deadline_passed)
         for _ln in _div_lines:
             print(_ln)
         if not _div_lines:
@@ -2457,17 +2472,34 @@ def main():
         if _hold:
             print("  HOLD (yours, positive regression due): "
                   + "; ".join(_u1(b) for b in _hold))
-        if _shop:
+        if _shop and deadline_passed:
+            # 2026-12-11: post-deadline he can't sell the TD luck; the
+            # regression signal still matters for start/sit, so relabel
+            # instead of dropping the line.
+            print("  REGRESSION RISK (yours, TD luck — start/sit caution; "
+                  "no sell, deadline passed): "
+                  + "; ".join(_u1(s) for s in _shop))
+        elif _shop:
             print("  SHOP (yours, sell the TD luck): "
                   + "; ".join(_u1(s) for s in _shop))
-        for b in _tgt[:4]:
-            _sid = sid_of_nkey(b["nkey"])
-            _mgr = rid2name.get(int(owner_of.get(_sid, -1)), "?")
-            print(f"  TARGET (buy the usage from {_mgr}): {_u1(b)}")
+        if deadline_passed:
+            # TARGET names a rostered player on another team — with
+            # trades closed there is no acquisition path, so the line
+            # is a trap recommendation; count it, don't print it.
+            if _tgt:
+                print(f"  ({min(len(_tgt), 4)} TARGET line(s) suppressed "
+                      "— trade deadline passed; rostered players can't "
+                      "be acquired)")
+        else:
+            for b in _tgt[:4]:
+                _sid = sid_of_nkey(b["nkey"])
+                _mgr = rid2name.get(int(owner_of.get(_sid, -1)), "?")
+                print(f"  TARGET (buy the usage from {_mgr}): {_u1(b)}")
         if _wire[:3]:
             print("  WIRE (free agents, buy the usage): "
                   + "; ".join(_u1(b) for b in _wire[:3]))
-        if not (_hold or _shop or _tgt or _wire):
+        if not (_hold or _shop or _wire
+                or (_tgt and not deadline_passed)):
             print("  (no major usage gaps this week)")
     except Exception as e:  # noqa: BLE001
         print(f"  (unavailable this run: {str(e)[:110]})")
@@ -2777,7 +2809,13 @@ def main():
                   f"crack their projected starting lineup)")
         print()
     print("=== HOLE-CREATING OPTIONS (persona must price the roster cost) ===")
-    for mine, mp in hole_creating(me):
+    if deadline_passed:
+        # 2026-12-11: this section only ever priced trades ("trading
+        # him leaves you with..."); post-deadline it is the same trap
+        # CANDIDATE SWAPS was — header kept, rows suppressed.
+        print("  (trade proposals suppressed — trade deadline "
+              "passed; waivers only)")
+    for mine, mp in ([] if deadline_passed else hole_creating(me)):
         if mine["id"] in onblock:
             continue  # committed to a pending offer; not shoppable
         suitors = [st["name"] for rid, st in teams.items()
