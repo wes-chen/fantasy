@@ -539,7 +539,9 @@ league's deadline week WIN NOW, past deadline: waivers only. Past deadline the C
 2-FOR-1 sections print only a suppression note (headers kept for the
 Tuesday parser); the gate is `tb.proposals_suppressed()` on the ADV-FF-14
 boundary (legal through Week N, locked at N+1), same boundary as the
-posture line.
+posture line. Since 2026-12-11 the same gate also suppresses
+HOLE-CREATING OPTIONS and G1 TARGET lines and relabels G1 SHOP /
+divergence buy-low/sell-high labels (see the dated section at the end).
 
 ## Superflex QB coverage gap (2026-10-31)
 
@@ -1036,3 +1038,35 @@ Queued-item note: the trending-velocity teamless filter reached its
 Dec 10 retire date still unfired (today's trending names all teamed;
 both trade deadlines passed, trending is a waiver-only surface) —
 retired, not built. Reopen only if a teamless name actually trends.
+
+## Post-deadline trade-framing cleanup (2026-12-11)
+
+The Oct 30 suppression gate covered CANDIDATE SWAPS and 2-FOR-1, but
+three trade-framed surfaces kept printing after both deadlines passed
+(snapusa Week 13, weekend warriors Week 11; boards now Week 14):
+HOLE-CREATING OPTIONS ("trading him leaves you with N startable..."),
+G1 TARGET lines (buy the usage from another manager — no acquisition
+path exists), and the G1 SHOP / value-divergence labels ("sell the TD
+luck", "sell-high candidate", "buy-low window"). A Tuesday worker
+reading those lines could surface a deal Wesley cannot legally make —
+the same trap class as the original suppression.
+
+Fix, all gated on the existing `deadline_passed` flag: HOLE-CREATING
+prints only the suppression note (header kept for the parser); TARGET
+lines are counted and suppressed ("N TARGET line(s) suppressed — trade
+deadline passed; rostered players can't be acquired"); SHOP relabels
+to REGRESSION RISK (start/sit caution — the TD-luck signal still
+matters, the sell doesn't); `value_divergences(..., deadline_passed=)`
+relabels ECR HIGHER to plain "hold" and CALC HIGHER to "calc
+overvalues: drop-pool discount applies; no sell — deadline passed"
+(the CALC HIGHER drop-pool discount itself is unchanged). HOLD and
+WIRE lines are untouched — both are still actionable post-deadline.
+Live on the Dec 11 snapusa board: Gibbs SHOP -> REGRESSION RISK, 4
+TARGET lines suppressed, Dak CALC HIGHER relabeled.
+
+Golden tests: divergence label unit checks (pre-deadline labels
+byte-identical, post-deadline actions gone), a wiring source pin, live
+no-trade-lines pins per league when past deadline, and fake-week e2e
+pins (hole section is exactly the suppression note; no
+SHOP/TARGET/trading-him/sell-high/buy-low anywhere). The G1 candidate
+pin now also accepts REGRESSION RISK lines.
