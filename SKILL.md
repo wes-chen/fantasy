@@ -418,7 +418,13 @@ be redundant):
    The engine enforces this mechanically (2026-10-30): past the deadline
    the CANDIDATE SWAPS and 2-FOR-1 sections print only a suppression note
    — headers stay so the Tuesday parser never breaks — and the IR stash
-   hunt was already suppressed (E15).
+   hunt was already suppressed (E15). The same gate covers the remaining
+   trade-framed surfaces (2026-12-11): HOLE-CREATING OPTIONS prints only
+   the suppression note, G1 TARGET lines (rostered players, no
+   acquisition path) are counted and suppressed, and G1 SHOP /
+   value-divergence sell-high labels relabel to REGRESSION RISK / hold /
+   drop-pool-discount — the signal stays, the dead buy/sell action goes.
+   HOLD and WIRE lines are untouched: still actionable post-deadline.
 9. **Fit-asymmetry veto.** The engine only shows swaps where the incoming
    player cracks his projected starting lineup, and each row names who
    starts and who sits. Equal FantasyCalc value ≠ equal lineup value: a
