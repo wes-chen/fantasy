@@ -388,6 +388,23 @@ def offer_is_stale(sent_date, today=None):
     _age = offer_age_days(sent_date, today=today)
     return _age is not None and _age >= 7
 
+def effective_onblock(onblock, deadline_passed):
+    """ON-BLOCK map that actually gates the board (2026-12-12).
+
+    A pending offer only commits a player while a trade can still
+    process. Past the trade deadline the registry rows are moot — no
+    deal can land — yet the raw map kept (a) tagging roster lines
+    [ON-BLOCK], (b) printing PENDING OFFERS as "never propose", and
+    worst (c) protecting bench players from the waiver DROP pool and
+    the G8 DROP CANDIDATES via the shared protection set, so a stale
+    row (the Dec 6 Moore/Adams deal, processed Dec 8, still
+    `pending` in the registry) silently removed players from
+    playoff waiver decisions. Post-deadline the effective map is
+    empty; the raw rows still render in PENDING OFFERS marked MOOT
+    so chat resolves the registry — the board never edits it.
+    Pre-deadline the map passes through untouched."""
+    return {} if deadline_passed else (onblock or {})
+
 def slot_math(roster, rp, reserve_slots):
     """Live active/bench/IR arithmetic (E14). Sleeper double-lists IR
     occupants in `players`, so active = players minus the reserve
@@ -1920,7 +1937,11 @@ def main():
     # --- Wesley's own pending offers: ON-BLOCK players (ADV-FF-07) ---
     pending_path = os.path.normpath(os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "pending_offers.md"))
-    onblock = load_pending_offers(pending_path, league_tag(a.league))
+    onblock_raw = load_pending_offers(pending_path, league_tag(a.league))
+    # 2026-12-12: past the deadline pending offers are moot — the
+    # effective map gates tags/swap filters/drop protection, the raw
+    # rows only render (marked MOOT) for chat to resolve.
+    onblock = effective_onblock(onblock_raw, deadline_passed)
     # --- Wesley's own pending waiver claims (invisible to the Sleeper API —
     # he files them manually in the app). Claimed players are tagged
     # [CLAIM-PENDING] on FA lines and never re-recommended as ADDs.
@@ -2337,9 +2358,9 @@ def main():
         print(ir_line(me["ir"], ir_slots, len(me["ir"]),
                       invalid=[pname(p) for p in _bad_ir]))
     print()
-    if onblock:
+    if onblock_raw:
         print("=== PENDING OFFERS (your open offers — ON-BLOCK: never propose) ===")
-        for pid, info in onblock.items():
+        for pid, info in onblock_raw.items():
             _age = offer_age_days(info["date"])
             _stale = offer_is_stale(info["date"])
             print(f"  {info['name']}: offered to {info['partner']} "
@@ -2347,7 +2368,10 @@ def main():
                   + (f" [{info['league']}]" if info["league"] else "")
                   + (f" ({info['notes']})" if info["notes"] else "")
                   + (f"  <-- STALE (open {_age}d — verify still open "
-                     "in-app; only chat resolves the row)" if _stale else ""))
+                     "in-app; only chat resolves the row)" if _stale else "")
+                  + ("  <-- MOOT (trade deadline passed — no ON-BLOCK, "
+                     "no drop protection; only chat resolves the row)"
+                     if deadline_passed else ""))
         print()
 
     print("=== BYE WEEK AUDIT (FantasyPros) ===")
