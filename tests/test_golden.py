@@ -4855,9 +4855,22 @@ _onblock = tb.load_pending_offers(os.path.join(SKILL, "pending_offers.md"))
 if _onblock:
     check("snapusa: PENDING OFFERS section (ADV-FF-07)",
           "=== PENDING OFFERS (your open offers" in out)
+    # 2026-12-12: past the deadline the rows render MOOT and nothing
+    # is ON-BLOCK (no roster tag, no drop protection); pre-deadline
+    # every pending player is flagged. Deadline read off the board
+    # itself, never hardcoded.
+    _ob_wk = int(re.search(r"NFL Week (\d+)", out).group(1))
+    _ob_dl = int(re.search(r"trade deadline Week (\d+)", out).group(1))
+    _ob_moot = tb.proposals_suppressed(_ob_wk, _ob_dl)
     for _pid, _info in _onblock.items():
-        check(f"snapusa: {_info['name']} flagged ON-BLOCK (ADV-FF-07)",
-              _info["name"] in out and "[ON-BLOCK" in out)
+        if _ob_moot:
+            check(f"snapusa: {_info['name']} MOOT post-deadline, "
+                  f"no ON-BLOCK tag (ADV-FF-07)",
+                  _info["name"] in out and "[ON-BLOCK" not in out
+                  and "MOOT (trade deadline passed" in out)
+        else:
+            check(f"snapusa: {_info['name']} flagged ON-BLOCK (ADV-FF-07)",
+                  _info["name"] in out and "[ON-BLOCK" in out)
     # Offer-STALE biconditional (2026-11-08): every pending-offer line
     # renders STALE iff its sent date is 7+ days old; the block itself
     # never lifts on age alone. Today the live rows are 3 days old
@@ -4922,6 +4935,17 @@ try:
     check("pending offers fixture: stale row still listed (block stays)",
           _sline is not None
           and f"offered to mate on {_fx_stale}" in _sline)
+    _fx_wk = int(re.search(r"NFL Week (\d+)", _off_out).group(1))
+    _fx_dl = int(re.search(r"trade deadline Week (\d+)",
+                           _off_out).group(1))
+    _fx_moot = tb.proposals_suppressed(_fx_wk, _fx_dl)
+    check("pending offers fixture: MOOT iff past deadline, "
+          "ON-BLOCK tag only pre-deadline",
+          (_sline is not None and _fline is not None
+           and ("MOOT (trade deadline passed" in _sline) == _fx_moot
+           and ("MOOT (trade deadline passed" in _fline) == _fx_moot
+           and ("[ON-BLOCK" in _off_out) == (not _fx_moot)),
+          f"week={_fx_wk} deadline={_fx_dl} moot={_fx_moot}")
 finally:
     if _offers_orig is None:
         os.unlink(_offers_file)
@@ -5979,7 +6003,25 @@ check("post-deadline framing: divergence labels drop buy/sell actions",
               for ln in _dv_post)
       and any("no sell — deadline passed" in ln for ln in _dv_post),
       f"lines: {_dv_post}")
+# Post-deadline pending offers (2026-12-12): the raw registry map
+# kept tagging roster lines [ON-BLOCK] and protecting bench players
+# from the waiver DROP pool after both deadlines passed — the Dec 6
+# Moore/Adams rows, processed Dec 8, were still `pending`. The
+# effective map is empty post-deadline; rows render MOOT instead.
+_ob_map = {"1": {"name": "A", "partner": "mate", "date": "2026-12-06"}}
+check("post-deadline offers: effective_onblock empties post-deadline",
+      tb.effective_onblock(_ob_map, True) == {})
+check("post-deadline offers: effective_onblock passes through "
+      "pre-deadline",
+      tb.effective_onblock(_ob_map, False) is _ob_map
+      and tb.effective_onblock(None, False) == {})
 _src_pd = open(os.path.join(SKILL, "bin", "trade_board.py")).read()
+check("post-deadline offers: wiring gates on deadline_passed, "
+      "section renders raw rows",
+      "onblock = effective_onblock(onblock_raw, deadline_passed)"
+      in _src_pd
+      and "if onblock_raw:" in _src_pd
+      and "MOOT (trade deadline passed" in _src_pd)
 check("post-deadline framing: G1/HOLE wiring gated on deadline_passed",
       "REGRESSION RISK (yours, TD luck" in _src_pd
       and "TARGET line(s) suppressed" in _src_pd
