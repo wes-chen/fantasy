@@ -253,7 +253,13 @@ on the weekend-warriors board, and vice versa. An offer open 7+ days
 renders `STALE (open Nd — verify still open in-app; only chat resolves
 the row)` on its line — the block stays until chat resolves the row, it
 never auto-clears (the Nov 5 Jeanty+Vele→Lawrence counter died at its
-5:15pm lock but kept Jeanty on-block until resolved).
+5:15pm lock but kept Jeanty on-block until resolved). Past the trade deadline the
+rows are moot (2026-12-12): they render with a `MOOT (trade deadline
+passed — no ON-BLOCK, no drop protection; only chat resolves the row)`
+suffix, roster lines carry no `[ON-BLOCK]` tag, and the players are
+back in the waiver drop pool — a stale pending row (the Dec 6
+Moore/Adams deal, processed Dec 8) must not shield a bench player
+from playoff waiver decisions when no trade can land anyway.
 The header also prints the season clock: current NFL week, weeks to the
 trade deadline, and the posture below. From Week 8, E12 endgame mode gates
 in: snapusa gets a days-to-trade-lock countdown (read off the nflverse
