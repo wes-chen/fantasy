@@ -1070,3 +1070,33 @@ no-trade-lines pins per league when past deadline, and fake-week e2e
 pins (hole section is exactly the suppression note; no
 SHOP/TARGET/trading-him/sell-high/buy-low anywhere). The G1 candidate
 pin now also accepts REGRESSION RISK lines.
+
+## Post-deadline pending offers are moot (2026-12-12)
+
+The Dec 11 cleanup gated the trade-framed proposal surfaces, but the
+pending-offers registry still acted post-deadline: roster lines
+carried `[ON-BLOCK: pending offer to ...]`, PENDING OFFERS printed
+as "never propose", and — the real harm — the on-block set feeds
+the shared waiver-drop protection set, so a bench player named in
+a stale `pending` row was silently removed from the suggested-move
+DROP pool and the G8 DROP CANDIDATES during playoff waiver
+decisions. Live case: the Dec 6 Moore/Adams/Jacobs/Charbonnet and
+Loveland/Shipley/Fehoko/Odunze rows were still `pending` on Dec 12
+(the Moore/Adams deal processed Dec 8) with both deadlines passed
+(snapusa Week 13, WW Week 11; boards Week 14) — no trade could
+land, yet the block and the drop protection stayed.
+
+Fix: `tb.effective_onblock(onblock_raw, deadline_passed)` — the
+effective map that gates roster tags, swap/hole filters, and drop
+protection is empty past the deadline and passes through untouched
+before it. The PENDING OFFERS section keeps its header and lists
+the raw rows with a `MOOT (trade deadline passed — no ON-BLOCK, no
+drop protection; only chat resolves the row)` suffix (STALE still
+renders alongside it); the board never edits the registry, chat
+resolves the rows. Pre-deadline behavior is byte-identical.
+
+Golden tests: effective_onblock unit checks (empty post-deadline,
+identity pre-deadline), a wiring source pin, the ADV-FF-07 live
+pin made deadline-aware (MOOT + no `[ON-BLOCK` tag past the
+deadline, flagged before it), and a MOOT biconditional on the
+pending-offers fixture board against its own printed clock.
