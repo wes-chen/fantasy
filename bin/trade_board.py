@@ -2432,6 +2432,67 @@ def main():
     else:
         print("  (skipped: no FantasyPros data)")
     print()
+    # ADV-FF-18 acquisition-path helpers, hoisted above the G1 radar
+    # (2026-12-13): the radar's WIRE line ("buy the usage") is a
+    # recommendation surface like the top-FA lines, but it printed
+    # free agents with no [FA NOW]/[CLAIM] tag — on a Monday board a
+    # game-locked or freshly dropped WIRE name read as an instant add
+    # (the Pineiro trap, one surface later). Every suggested ADD is
+    # labeled FA NOW (instant add, no priority cost) or CLAIM
+    # (waiver-locked: burns his slot) from the recent-drop timestamps
+    # AND the game lock — a player is a claim when either lock
+    # applies: dropped within waiver_clear_days, or his team has
+    # kicked off and the next Tue run has not happened (2026-11-16:
+    # four Monday "FA NOW" adds were really claims because their
+    # teams had played Sunday). ADV-FF-20: the run time is the
+    # observed per-league run (WAIVER_RUN_LABEL), not the stale
+    # Sleeper field. recent_drops is complete by here (trade-history
+    # loop above); the waiver section below reuses these helpers.
+    _clear_days = (league.get("settings") or {}).get("waiver_clear_days", 2)
+    _now_ms = int(time.time() * 1000)
+    _clear_lbl = clear_label(league)
+    _waiver_slot = waiver_slot(rosters, a.me)
+    _run_minute = WAIVER_RUN_MINUTE.get(str(league.get("league_id") or ""), 5)
+    # Game lock (2026-11-16): an unowned player whose team has kicked off
+    # is waiver-locked until the next Tue run, whatever the drop clock
+    # says. Kickoffs come from the cached nflverse schedule; if the file
+    # is unavailable the board degrades to the drop clock alone, never a
+    # crash and never a faked schedule.
+    _kickoffs = {}
+    try:
+        _gpaths = fi.nflverse_paths(keys=["games"])
+        _kickoffs = fi.load_game_kickoffs(_gpaths["games"], nfl_season,
+                                          nfl_week)
+    except Exception:
+        _kickoffs = {}
+
+    def _team(fapid):
+        return ((players.get(str(fapid)) or {}).get("team") or "")
+
+    def _path(fapid):
+        return acquisition_path(fapid, recent_drops, _clear_days, _now_ms,
+                                _kickoffs, _team(fapid), _run_minute)
+
+    def _claimtag(fapid):
+        # CLAIM-only tag (top-FA mirror of _pathtag's CLAIM branch):
+        # claim_eta — the effective clear is the later of the drop-clock
+        # expiry and the next Tue run after the team's kickoff (the
+        # 2026-11-16 game-lock lesson); anything past both locks uses the
+        # weekly-run label. Tag only, never a veto/reselection; FA NOW
+        # players stay untagged (the default).
+        # Semicolon, not comma, before "burns": the top-FA lines are
+        # comma-joined and the pins split segments on ", " — a comma
+        # inside the tag would fragment the segment (2026-11-12: the
+        # first run broke the P-tag pin exactly this way).
+        _eta = claim_eta(fapid, recent_drops, _clear_days, _clear_lbl,
+                         _now_ms, _kickoffs, _team(fapid), _run_minute)
+        return f" [CLAIM — {_eta}; burns #{_waiver_slot}]"
+
+    def _pathtag(path, fapid):
+        if path == "claim":
+            return _claimtag(fapid)
+        return " [FA NOW — instant add, no priority cost]"
+
     print("=== USAGE-GAP RADAR (G1: nflverse usage vs fantasy output) ===")
     print("  routes are unavailable in every free source — target share + "
           "air-yards share + snap% are the route proxies, never synthesized")
@@ -2478,7 +2539,7 @@ def main():
             if _sid in _my or not _sid:
                 continue
             (_tgt if _sid in rostered else _wire).append(b)
-        def _u1(b):
+        def _u1(b, wire=False):
             # 2026-11-06: radar lines carry the same [!STATUS] tag as the
             # swap / roster / top-FA lines. The G1 veto already excludes
             # Out/IR/Doubtful/Suspended, so a tag here can only be
@@ -2486,13 +2547,23 @@ def main():
             # not play reads very differently untagged (live case: A.J.
             # Brown, Questionable, missed Week 8, on both boards today).
             # Tag only, never a veto or a reselection.
+            # 2026-12-13: WIRE entries (free agents) also carry the
+            # acquisition-path tag + [CLAIM-PENDING], same as the
+            # top-FA / rising-role lines — "buy the usage" with no path
+            # reads as an instant add on a Monday board even when the
+            # player is game-locked or freshly dropped. HOLD/SHOP/
+            # TARGET name rostered players, so they stay untagged.
             _sid = sid_of_nkey(b["nkey"])
             _it = injury_tag(
                 ((players.get(str(_sid), {}) or {}).get("injury_status")
                  or "") if _sid else "")
+            _pt = ""
+            if wire and _sid:
+                _pt = (("[CLAIM-PENDING]" if _sid in claims else "")
+                       + _pathtag(_path(_sid), _sid))
             return (f"{b['name']} ({b['pos']},{b['team']}){_it} "
                     f"usage-implied {b['exp']} vs actual {b['ppg']} "
-                    f"(gap {b['gap']:+.1f}, {b['note']})")
+                    f"(gap {b['gap']:+.1f}, {b['note']}){_pt}")
         if _hold:
             print("  HOLD (yours, positive regression due): "
                   + "; ".join(_u1(b) for b in _hold))
@@ -2521,7 +2592,7 @@ def main():
                 print(f"  TARGET (buy the usage from {_mgr}): {_u1(b)}")
         if _wire[:3]:
             print("  WIRE (free agents, buy the usage): "
-                  + "; ".join(_u1(b) for b in _wire[:3]))
+                  + "; ".join(_u1(b, wire=True) for b in _wire[:3]))
         if not (_hold or _shop or _wire
                 or (_tgt and not deadline_passed)):
             print("  (no major usage gaps this week)")
@@ -2905,63 +2976,9 @@ def main():
     else:
         print("  deep league: wire is thin — only startable FAs at thin "
               "positions matter; never drop a startable asset")
-    # ADV-FF-18: every suggested ADD is labeled FA NOW (instant add, no
-    # priority cost) or CLAIM (waiver-locked: burns his slot) from the
-    # recent-drop timestamps AND the game lock — a player is a claim when
-    # either lock applies: dropped within waiver_clear_days, or his team
-    # has kicked off and the next Tue run has not happened (2026-11-16:
-    # four Monday "FA NOW" adds were really claims because their teams
-    # had played Sunday). ADV-FF-20: the run time is the observed
-    # per-league run (WAIVER_RUN_LABEL), not the stale Sleeper field.
-    # Hoisted above the top-FA loop (2026-11-12, Pineiro lesson): the
-    # top-FA lines need the same path helpers — a recently-dropped
-    # player on the top-FA list is waiver-locked, not an instant add,
-    # and the Nov 10 board printed Pineiro as a plain FA.
-    _clear_days = (league.get("settings") or {}).get("waiver_clear_days", 2)
-    _now_ms = int(time.time() * 1000)
-    _clear_lbl = clear_label(league)
-    _waiver_slot = waiver_slot(rosters, a.me)
-    _run_minute = WAIVER_RUN_MINUTE.get(str(league.get("league_id") or ""), 5)
-    # Game lock (2026-11-16): an unowned player whose team has kicked off
-    # is waiver-locked until the next Tue run, whatever the drop clock
-    # says. Kickoffs come from the cached nflverse schedule; if the file
-    # is unavailable the board degrades to the drop clock alone, never a
-    # crash and never a faked schedule.
-    _kickoffs = {}
-    try:
-        _gpaths = fi.nflverse_paths(keys=["games"])
-        _kickoffs = fi.load_game_kickoffs(_gpaths["games"], nfl_season,
-                                          nfl_week)
-    except Exception:
-        _kickoffs = {}
-
-    def _team(fapid):
-        return ((players.get(str(fapid)) or {}).get("team") or "")
-
-    def _path(fapid):
-        return acquisition_path(fapid, recent_drops, _clear_days, _now_ms,
-                                _kickoffs, _team(fapid), _run_minute)
-
-    def _claimtag(fapid):
-        # CLAIM-only tag (top-FA mirror of _pathtag's CLAIM branch):
-        # claim_eta — the effective clear is the later of the drop-clock
-        # expiry and the next Tue run after the team's kickoff (the
-        # 2026-11-16 game-lock lesson); anything past both locks uses the
-        # weekly-run label. Tag only, never a veto/reselection; FA NOW
-        # players stay untagged (the default).
-        # Semicolon, not comma, before "burns": the top-FA lines are
-        # comma-joined and the pins split segments on ", " — a comma
-        # inside the tag would fragment the segment (2026-11-12: the
-        # first run broke the P-tag pin exactly this way).
-        _eta = claim_eta(fapid, recent_drops, _clear_days, _clear_lbl,
-                         _now_ms, _kickoffs, _team(fapid), _run_minute)
-        return f" [CLAIM — {_eta}; burns #{_waiver_slot}]"
-
-    def _pathtag(path, fapid):
-        if path == "claim":
-            return _claimtag(fapid)
-        return " [FA NOW — instant add, no priority cost]"
-
+    # ADV-FF-18 helpers (_path/_pathtag/_claimtag, kickoffs, waiver
+    # slot) are defined above the G1 radar (2026-12-13 hoist) — the
+    # WIRE line, top-FA lines, and suggested moves share one rendering.
     fa_by_pos = {}
     for pid, p in players.items():
         if not isinstance(p, dict):
@@ -3062,7 +3079,7 @@ def main():
         bench.extend(me["bypos"].get(p, [])[eff_slots[p]:])
     bench.sort(key=lambda x: x["val"])
     # (ADV-FF-18 helpers _path/_pathtag/_claimtag are defined above the
-    # top-FA loop — the top-FA lines share them.)
+    # G1 radar — the WIRE line, top-FA lines, and moves share them.)
 
     # Pending waiver claims (chat-driven pending_claims.md — pending claims
     # are invisible to the Sleeper API, so without this the board
