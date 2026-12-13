@@ -54,7 +54,15 @@ carry the player's Sleeper injury designation as `[!STATUS]`
 (2026-11-06 mirror of the swap-row tag — the veto already excludes
 Out/IR/Doubtful/Suspended, so a tag here is Questionable, and a
 buy-the-usage line on a player who may not play reads differently
-untagged); a last-game
+untagged), and WIRE entries (free agents) carry the acquisition-path
+tag — `[FA NOW — instant add, no priority cost]` or
+`[CLAIM — clears ..., burns #N]`, plus `[CLAIM-PENDING]` when a claim
+is already filed (2026-12-13 mirror of the top-FA tag: "buy the
+usage" with no path read as an instant add on a Monday board even
+when the player was game-locked or freshly dropped; HOLD/SHOP/TARGET
+name rostered players and stay untagged, and the trending-velocity
+line stays untagged by design — a signal line, not a recommendation);
+a last-game
 role shield (G1 add-on, 2026-10-19 Perine post-mortem) also protects
 bench players whose most recent game shows a live role (>=8
 touches or >=40% snaps) from being named as waiver drops — a season
