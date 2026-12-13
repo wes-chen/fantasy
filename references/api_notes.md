@@ -1100,3 +1100,33 @@ identity pre-deadline), a wiring source pin, the ADV-FF-07 live
 pin made deadline-aware (MOOT + no `[ON-BLOCK` tag past the
 deadline, flagged before it), and a MOOT biconditional on the
 pending-offers fixture board against its own printed clock.
+
+## G1 WIRE acquisition tag (2026-12-13)
+
+The usage-gap radar's WIRE line ("free agents, buy the usage") was
+the last recommendation surface with no acquisition path: top-FA
+lines, the rising-role line, and suggested moves all carry
+`[FA NOW]` / `[CLAIM — clears ..., burns #N]`, but a WIRE name
+printed bare — so on a Monday board, when every Sunday player is
+game-locked until the Tue run, "buy the usage" read as an instant
+add (the Pineiro trap one surface later; the Nov 16 game-lock cases
+were exactly this shape). Live Dec 13 snapusa WIRE names (Sutton,
+Pierce, Worthy) were all genuinely FA NOW on Sunday morning — the
+tag now says so instead of leaving it to inference, and will flip
+to CLAIM on Monday's board when their teams have kicked off.
+
+Fix: the ADV-FF-18 helpers (`_path` / `_pathtag` / `_claimtag`,
+kickoff load, waiver slot) hoisted from the waiver section to above
+the G1 radar (recent_drops is already complete there); `_u1(b,
+wire=True)` appends `[CLAIM-PENDING]` when a claim is already filed
+plus the shared `_pathtag` rendering. HOLD / SHOP / TARGET name
+rostered players and stay untagged; the trending-velocity line
+stays untagged by design (signal line, not a recommendation — see
+the 2026-11-12 note). Tag only, never a veto or reselection.
+
+Golden tests: a source wiring pin (helpers defined once, above the
+G1 header; WIRE wired through `_u1(wire=True)`) and a live
+biconditional per league reusing the top-FA CLAIM recompute —
+every WIRE entry carries `[CLAIM — ...; burns #N]` iff the
+drop-clock + game-lock recompute says claim, else `[FA NOW ...]`,
+split on the Dec 1 rising-role entry splitter.
