@@ -1146,6 +1146,21 @@ check("game lock: board loads kickoffs from the nflverse schedule "
       _src.count("load_game_kickoffs") == 1,
       f"count={_src.count('load_game_kickoffs')}")
 
+# G1 WIRE acquisition tag (2026-12-13): the radar's WIRE line ("buy
+# the usage") named free agents with no [FA NOW]/[CLAIM] path — the
+# last recommendation surface without one (top-FA, rising-role, and
+# suggested moves all carry it; trending stays untagged by design, a
+# signal line). On a Monday board a game-locked/dropped WIRE name
+# read as an instant add. Helpers hoisted above the G1 section;
+# _u1(wire=True) appends [CLAIM-PENDING] + the shared _pathtag.
+check("G1 WIRE tag: path helpers defined above the G1 radar, WIRE "
+      "entries wired through _u1(wire=True)",
+      _src.index("def _pathtag")
+      < _src.index('print("=== USAGE-GAP RADAR')
+      and "_u1(b, wire=True) for b in _wire[:3]" in _src
+      and _src.count("def _pathtag") == 1
+      and _src.count("def _claimtag") == 1)
+
 # claim_is_stale (2026-11-01): a pending claim still showing FA past one
 # full weekly waiver cycle has necessarily passed a run without clearing,
 # so its 'expected clears' ETA is stale and the row needs resolving.
@@ -3999,6 +4014,44 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
         check(f"{tag}: top-FA CLAIM tag matches the recent-drop "
               f"recompute ({_checkedcl} checked, {_skippedcl} "
               f"unresolvable)", not _badcl, "; ".join(_badcl))
+        # G1 WIRE acquisition tag (2026-12-13): every WIRE entry
+        # carries exactly the path the same recompute derives —
+        # [CLAIM — ...; burns #N] iff claim, else [FA NOW ...].
+        # Entries split on "; " + new-entry lookahead (the Dec 1
+        # rising-role splitter; a CLAIM tag contains "; burns").
+        # Vacuous when the radar prints no WIRE line.
+        _badwire, _checkedwire, _skippedwire = [], 0, 0
+        for _lnwire in out.splitlines():
+            if not _lnwire.startswith(
+                    "  WIRE (free agents, buy the usage): "):
+                continue
+            _bodywire = _lnwire.split(": ", 1)[1]
+            for _segwire in re.split(
+                    r"; (?=[A-Za-z][A-Za-z'.\- ]+ \([A-Z]+,[A-Z]+\))",
+                    _bodywire):
+                _nmwire = _segwire.split(" (")[0].strip()
+                _pidwire = _nm2pidcl.get(_nmwire)
+                if _pidwire is None:
+                    _skippedwire += 1
+                    continue
+                _checkedwire += 1
+                _tmwire = (_plcl.get(_pidwire) or {}).get("team") or ""
+                _wantwire = (tb.acquisition_path(
+                    _pidwire, _rdcl, _cdcl, _nowcl, _kickcl, _tmwire,
+                    _runmincl) == "claim")
+                _hasclaimwire = "[CLAIM — " in _segwire
+                _hasfawire = "[FA NOW — " in _segwire
+                if _wantwire != _hasclaimwire or _hasclaimwire == _hasfawire:
+                    _badwire.append(
+                        f"{_nmwire} want_claim={_wantwire} "
+                        f"claim_tag={_hasclaimwire} fa_tag={_hasfawire}: "
+                        f"{_segwire[:120]}")
+                elif _wantwire and "burns #" not in _segwire:
+                    _badwire.append(f"{_nmwire} CLAIM tag without "
+                                    f"priority cost: {_segwire[:120]}")
+        check(f"{tag}: G1 WIRE path tag matches the recent-drop "
+              f"recompute ({_checkedwire} checked, {_skippedwire} "
+              f"unresolvable)", not _badwire, "; ".join(_badwire))
     except Exception as _ecl:  # noqa: BLE001 - guarded live check: SKIP
         print(f"  SKIP top-FA CLAIM biconditional ({tag}): {_ecl}")
     # swap-row bye-week tag (2026-11-02): the CANDIDATE SWAPS / 2-FOR-1
