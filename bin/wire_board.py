@@ -88,6 +88,21 @@ Ranking rules, from the season's waiver lessons:
      volume trend stays primary and DvP alone never reorders
      across a >~10% volume gap. Missing schedule/stats degrade to
      no grade, x1.0, never an invented rank.
+ 11. Efficiency gap (2026-12-14, Wesley approved after the Sutton
+     question): real volume with no production is information, not
+     bad luck. Backtest (Weeks 2-11 rolling 3-week windows, >=15
+     touches, WR/TE/RB): pts_ppr/touch <0.7 with stable snaps ->
+     next-3wk 9.6 mean / 8.0 median ppg (n=77) vs normal 0.9-1.4
+     -> 10.7/10.1 (n=184); high-efficiency spike >1.8 -> 10.8/10.1
+     (spikes hold, no bonus). Sutton live: 0.49 pts/tch (14 tgt,
+     6.9 pts, snaps 50/39/46). A candidate under 0.7 pts/touch on
+     >=12 touches whose snaps are not rising carries a bounded
+     discount (x0.92 floor, scaling with gap severity) and prints
+     [EFFICIENCY GAP]; rising snaps exempt (Kaytron Allen 0.48 but
+     snaps 14->32, role expanding — the inefficiency is a small
+     role growing, not a featured role failing). QBs excluded
+     (attempt efficiency is a different scale). Volume stays
+     primary; no high-efficiency bonus.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -137,6 +152,18 @@ CONSENSUS_CROWD_TOP = 10   # crowd name outside engine top-N = DISAGREE
 DVP_WEEKS = 6
 DVP_WEIGHTS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 DVP_MAX_ADJ = 0.05
+# Efficiency gap (rule 11): pts_ppr/touch over the last-3 window.
+# Below EFF_GAP_THRESHOLD on >= EFF_MIN_TOUCHES with snaps not
+# rising -> discount scaling with severity, floored at
+# 1-EFF_MAX_DISCOUNT (Sutton 0.49 -> x0.958, Shipley 0.43 ->
+# x0.946, Kaleb Johnson 0.36 -> x0.932). Snap rise of
+# EFF_SNAP_RISE+ (latest played vs first played) exempts:
+# Allen 14->32 is a role expanding into its volume.
+EFF_GAP_THRESHOLD = 0.7
+EFF_MIN_TOUCHES = 12
+EFF_MAX_DISCOUNT = 0.08
+EFF_DISCOUNT_SLOPE = 0.2
+EFF_SNAP_RISE = 10
 
 
 def get(url):
@@ -413,19 +440,84 @@ def fmt_dvp_sched(c):
     return " W15-17: " + ", ".join(parts)
 
 
+def efficiency_detail(pos, lines, snaps):
+    """Rule 11: {'pts_per_touch', 'touches', 'mult', 'state'} over
+    the last-3 window. lines = build_lines output [(wk, pts, vol)];
+    snaps = off_snp per PLAYED week, oldest first (missing/None
+    entries dropped). States: 'gap' (discounted), 'exempt' (low
+    efficiency but snaps rising — role expanding, Allen case),
+    'ok', 'small' (< EFF_MIN_TOUCHES, no verdict), 'qb' (excluded,
+    different scale). No bonus above the threshold: the backtest
+    says efficiency spikes hold at normal, not above it."""
+    touches = sum(vol for _, _, vol in lines or [])
+    pts = sum(p for _, p, _ in lines or [])
+    ppt = pts / touches if touches else None
+    if pos == "QB":
+        return {"pts_per_touch": None, "touches": touches,
+                "mult": 1.0, "state": "qb"}
+    if ppt is None or touches < EFF_MIN_TOUCHES:
+        return {"pts_per_touch": ppt, "touches": touches,
+                "mult": 1.0, "state": "small"}
+    if ppt >= EFF_GAP_THRESHOLD:
+        return {"pts_per_touch": ppt, "touches": touches,
+                "mult": 1.0, "state": "ok"}
+    played_snaps = [s for s in (snaps or []) if s is not None]
+    if (len(played_snaps) >= 2
+            and played_snaps[-1] - played_snaps[0] >= EFF_SNAP_RISE):
+        return {"pts_per_touch": ppt, "touches": touches,
+                "mult": 1.0, "state": "exempt"}
+    discount = min(EFF_MAX_DISCOUNT,
+                   EFF_DISCOUNT_SLOPE * (EFF_GAP_THRESHOLD - ppt))
+    return {"pts_per_touch": ppt, "touches": touches,
+            "mult": 1.0 - discount, "state": "gap"}
+
+
+def annotate_efficiency(candidates):
+    """Attach eff_mult + eff_detail to candidates in place from
+    their 'lines' + 'snaps' + 'pos' (rule 11). Missing lines/snaps
+    degrade to no discount, never an invented verdict."""
+    for c in candidates:
+        detail = efficiency_detail(c.get("pos"), c.get("lines"),
+                                   c.get("snaps"))
+        c["eff_detail"] = detail
+        c["eff_mult"] = detail["mult"]
+    return candidates
+
+
+def fmt_efficiency(c):
+    """[EFFICIENCY GAP: 0.49 pts/tch x0.96] on discounted lines,
+    [low eff 0.48 pts/tch, snaps rising — no discount] on exempt
+    ones, plain [1.13 pts/tch] annotation otherwise (non-QB with
+    touches). Unannotated candidate -> empty string."""
+    detail = c.get("eff_detail")
+    if not detail or detail["pts_per_touch"] is None:
+        return ""
+    ppt = detail["pts_per_touch"]
+    if detail["state"] == "gap":
+        return (f" [EFFICIENCY GAP: {ppt:.2f} pts/tch "
+                f"x{detail['mult']:.2f}]")
+    if detail["state"] == "exempt":
+        return (f" [low eff {ppt:.2f} pts/tch, snaps rising "
+                f"— no discount]")
+    return f" [{ppt:.2f} pts/tch]"
+
+
 def rank_candidates(candidates):
     """candidates: dicts with weighted_volume + beneficiary (name/None).
     Score = weighted volume, xBENEFICIARY_BOOST when flagged, x the
     NFL-motivation multiplier when present, x the DvP tiebreaker
-    multiplier (rule 10, +-5%) when present. Points never enter the
-    score. Returns sorted desc with 'score' attached."""
+    multiplier (rule 10, +-5%) when present, x the efficiency-gap
+    discount (rule 11, x0.92..1.0) when present. Points enter only
+    through that bounded discount, never as rank. Returns sorted
+    desc with 'score' attached."""
     for c in candidates:
         c["score"] = (c["weighted_volume"]
                       * POS_SCALE.get(c.get("pos"), 1.0)
                       * (BENEFICIARY_BOOST if c.get("beneficiary")
                          else 1.0)
                       * c.get("motivation_mult", 1.0)
-                      * c.get("dvp_mult", 1.0))
+                      * c.get("dvp_mult", 1.0)
+                      * c.get("eff_mult", 1.0))
     return sorted(candidates, key=lambda c: -c["score"])
 
 
@@ -681,9 +773,14 @@ def main():
         fresh, stale_note = beneficiary_freshness(
             detail, weekly_stats, pos,
             team_played=team_played.get(p.get("team"), set()))
+        # Played-week snaps for the efficiency-gap exemption
+        # (rule 11): rising snaps = role expanding, no discount.
+        snaps = [weekly_stats[wk][pid].get("off_snp")
+                 for wk in sorted(weekly_stats)
+                 if (weekly_stats[wk].get(pid) or {}).get("gp")]
         candidates.append({
             "pid": pid, "name": p.get("full_name") or pid, "pos": pos,
-            "team": p.get("team"), "lines": lines,
+            "team": p.get("team"), "lines": lines, "snaps": snaps,
             "weighted_volume": wv,
             "beneficiary": detail["label"] if fresh else None,
             "beneficiary_stale": stale_note,
@@ -734,6 +831,7 @@ def main():
         c["motivation_mult"] = mult
         c["team_record"] = record
     annotate_dvp(candidates, playoff_opps, dvp)
+    annotate_efficiency(candidates)
     ranked = rank_candidates(candidates)
     # Rule 9: annotate AFTER ranking — sentiment never reorders.
     consensus = load_consensus(a.consensus)
@@ -812,8 +910,10 @@ def main():
           "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92), "
           "DvP matchup tiebreaker (W15 opponent points allowed to "
           "position, last 6 weeks recency-weighted; #1/32 = most "
-          "allowed = best matchup, x1.05..x0.95). "
-          "Points shown, never rank.")
+          "allowed = best matchup, x1.05..x0.95), efficiency-gap "
+          "discount (rule 11: <0.7 pts/touch on >=12 touches with "
+          "snaps not rising, x0.92..1.0; rising snaps exempt). "
+          "Points shown, never rank beyond that bounded discount.")
     print(f"Full-feed check: {len(feed_ids)} players in W{weeks[0]}-"
           f"W{weeks[-1]} stats feed, {len(ranked)} free agents with "
           f"volume. Waiver priority (reset order): #{priority}.")
@@ -869,7 +969,8 @@ def main():
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
               f"score {c['score']:.1f} (wvol {c['weighted_volume']:.1f}) "
-              f"[{fmt_lines(c['lines'])}]{bene}{motiv} {tag}{sched}"
+              f"[{fmt_lines(c['lines'])}]{fmt_efficiency(c)}"
+              f"{bene}{motiv} {tag}{sched}"
               f"{fmt_consensus(c)} |{drop_txt}")
 
     # Rule 9, other direction: crowd names the engine top-10 doesn't
