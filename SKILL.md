@@ -12,8 +12,15 @@ Wire board: `bin/wire_board.py [--league <id>] [--me <user_id>] [--top N]
 2026-12-13: recency-
 weighted volume (targets+carries; QB pass+rush att x0.5 cross-position)
 drives rank, points never rank; beneficiary flag (injured same-team/pos
-starter ahead, x1.25, starter named); W15-17 opponents (names only, no
-invented grades); lowest-volume bench drop with last-3 lines and a
+starter ahead, x1.25, starter named); W15-17 opponents each graded by defense-vs-position
+(DvP, 2026-12-14 streaming rule — Sleeper pts_ppr mapped to the
+defense faced via nflverse schedule, last 6 weeks recency-weighted
+0.5->1.0, points allowed/game; rank #1/32 = most allowed = best
+matchup, printed per week as `(TE DvP #28/32)`; W15 rank is a
+tiebreaker multiplier bounded x1.05..x0.95, volume stays primary
+and DvP alone never reorders across a >~10% volume gap; missing
+schedule/stats = no grade, x1.0, never invented); lowest-volume
+bench drop with last-3 lines and a
 DROP-COSTS-MORE flag; [FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
 NFL-motivation proxy (2026-12-13 tanking rule, record through last
