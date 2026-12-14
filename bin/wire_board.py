@@ -55,10 +55,14 @@ Ranking rules, from the season's waiver lessons:
      (6->3->9, then 25.5) were dropped while their volume was
      climbing — drop evaluation priced last score, not volume trend.
      A roster player whose last-3 volume is RISING (see volume_trend
-     for the exact definition) is DO-NOT-DROP: excluded from
-     suggested drops, named only with an explicit warning when no
-     unprotected alternative exists. Drop candidates rank by trend +
-     level (falling/flat low volume first), never by points.
+     for the exact definition) carries a raised bar, not a closed
+     door (Wesley 2026-12-14: "rising volume raises the bar, doesn't
+     close the door" — softened from DO-NOT-DROP exclusion the same
+     day): his drop score is multiplied by TREND_MULT['rising']
+     (x1.5), so a comparable flat/falling player drops first, but a
+     clearly better add (or a much weaker rising player) can still
+     name him, flagged [RISING VOLUME — bar raised]. Drop candidates
+     rank by trend + level, never by points.
   9. Consensus sentiment (2026-12-14, Wesley's call): crowd waiver
      sentiment (r/fantasyfootball threads + consensus columns) prints
      WITH the rankings as a tiebreaker and disagreement flag, NEVER
@@ -509,14 +513,22 @@ def fmt_consensus(c):
 RISING_MIN_LATEST = 4
 RISING_MIN_JUMP = 2
 # Drop ranking: trend-adjusted volume, lowest drops first. A falling
-# role is worth less than its weighted volume says; a rising one more
-# (and is usually protected outright anyway).
+# role is worth less than its weighted volume says; a rising one more.
+# The rising x1.5 IS the raised bar (2026-12-14 softening): penalty,
+# not exclusion — a rising player whose penalized score is still the
+# bench's lowest remains the suggested drop.
 TREND_MULT = {"falling": 0.7, "flat": 1.0, "rising": 1.5}
+# Same-position preference in pick_drop: dropping the add's position
+# keeps roster shape, so same-pos scores discount x0.45 — strong
+# enough that a 2.0-volume same-pos bench drops before a 1.0-volume
+# other-pos one, weak enough that a rising same-pos player (x1.5 bar
+# on real volume) still loses to a low-volume other-pos bench.
+SAME_POS_DISCOUNT = 0.45
 
 
 def volume_trend(volumes, pos=None):
     """'rising' / 'falling' / 'flat' over the last up-to-3 weekly
-    volumes, oldest first. Rising (DO-NOT-DROP) is defined exactly:
+    volumes, oldest first. Rising (bar raised) is defined exactly:
     latest > prior week AND latest > first week of the window (the
     3-week trend is positive, not just a one-week blip back to par)
     AND latest >= RISING_MIN_LATEST touches AND latest-prior >=
@@ -541,7 +553,8 @@ def volume_trend(volumes, pos=None):
 
 def annotate_drop_protection(entry):
     """Attach volumes/trend/protected to a roster entry dict with
-    'lines' (build_lines output) + 'pos'. Protected = rising volume.
+    'lines' (build_lines output) + 'pos'. Protected = rising volume
+    (bar raised via TREND_MULT, not excluded from drops).
     Trend reads PLAYED weeks only when 'played_volumes' is present:
     a bye/inactive week is absent from the stats feed, and a bye zero
     is not falling volume (Javonte/Dak W14 bye read 32->17->0 /
@@ -563,23 +576,19 @@ def _drop_score(b):
 
 
 def pick_drop(bench, pos):
-    """Suggested drop: trend+level ranking (falling/flat low volume
-    first, never points), same position preferred. Rising-volume
-    (DO-NOT-DROP) bench players are excluded while any unprotected
-    alternative exists — same-pos unprotected, then any unprotected,
-    then same-pos protected, then any protected; the caller renders
-    the DO-NOT-DROP warning off b['protected'] in the last two cases.
+    """Suggested drop: lowest trend+level drop score across the whole
+    bench (never points), same position mildly preferred via
+    SAME_POS_DISCOUNT. Rising-volume players are NOT excluded
+    (2026-12-14 softening): their x1.5 TREND_MULT raises the bar, so
+    a comparable flat/falling player drops first, but a rising player
+    with a clearly weaker role is still named — the caller flags him
+    [RISING VOLUME — bar raised] off b['protected'].
     bench: dicts with pos + weighted_volume (+ trend/protected when
     annotated). None when bench empty."""
     if not bench:
         return None
-    same = [b for b in bench if b["pos"] == pos]
-    for pool in ([b for b in same if not b.get("protected")],
-                 [b for b in bench if not b.get("protected")],
-                 same, bench):
-        if pool:
-            return min(pool, key=_drop_score)
-    return None
+    return min(bench, key=lambda b: _drop_score(b)
+               * (SAME_POS_DISCOUNT if b["pos"] == pos else 1.0))
 
 
 def fmt_volumes(volumes):
@@ -846,11 +855,10 @@ def main():
                       if drop["weighted_volume"]
                       * POS_SCALE.get(drop["pos"], 1.0) > c["score"]
                       else "")
-            # Rule 8: a protected drop surfaces only when no
-            # unprotected alternative exists — say so, with the trend.
-            protect = (f" [DO-NOT-DROP: volume rising "
-                       f"{fmt_volumes(drop.get('volumes') or [])} — "
-                       f"no unprotected alternative]"
+            # Rule 8 (softened): a rising-volume drop cleared the
+            # raised bar — flag it so chat prices the trend.
+            protect = (f" [RISING VOLUME — bar raised: "
+                       f"{fmt_volumes(drop.get('volumes') or [])}]"
                        if drop.get("protected") else
                        f" [trend {drop.get('trend', 'flat')} "
                        f"{fmt_volumes(drop.get('volumes') or [])}]")
@@ -881,16 +889,16 @@ def main():
 
     # Drop-protection table (rule 8): bench first in drop order
     # (most droppable first), then starters, then IR. Rising volume
-    # = DO-NOT-DROP, excluded from suggested drops above.
+    # = bar raised (x1.5 drop score), still droppable.
     if roster_table:
         print()
         print("=== DROP PROTECTION — my roster (last-3 volume trend; "
-              "rising = DO-NOT-DROP) ===")
+              "rising = bar raised x1.5, still droppable) ===")
         role_order = {"bench": 0, "starter": 1, "IR": 2}
         for e in sorted(roster_table,
                         key=lambda e: (role_order.get(e["role"], 3),
                                        _drop_score(e))):
-            flag = (" [DO-NOT-DROP]" if e["protected"] else "")
+            flag = (" [RISING VOLUME — bar raised]" if e["protected"] else "")
             print(f"{e['name']} ({e['pos']},{e['team']}) [{e['role']}] "
                   f"vol {fmt_volumes(e['volumes'])} "
                   f"trend {e['trend']}{flag}")
