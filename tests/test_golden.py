@@ -6486,6 +6486,68 @@ _motiv = [{"name": "heir", "weighted_volume": 10.0,
            "beneficiary": None, "motivation_mult": 0.95}]
 check("wire: motivation mult enters score",
       wb.rank_candidates(_motiv)[0]["name"] == "heir")
+# Drop protection (2026-12-14 Hutchinson/Hurst lesson): rising last-3
+# volume = DO-NOT-DROP; drop ranking prices trend + level, not points.
+check("wire: Hutchinson shape 3->7->10 is rising/protected",
+      wb.volume_trend([3, 7, 10], "WR") == "rising")
+check("wire: Hurst shape 6->3->9 is rising/protected",
+      wb.volume_trend([6, 3, 9], "WR") == "rising")
+check("wire: falling volume is falling/droppable",
+      wb.volume_trend([10, 7, 3], "WR") == "falling")
+check("wire: noise 0->0->1 does not protect",
+      wb.volume_trend([0, 0, 1], "WR") == "flat")
+check("wire: bounce back to par 8->3->8 does not protect",
+      wb.volume_trend([8, 3, 8], "WR") == "flat")
+check("wire: small jump 5->6->7 does not protect",
+      wb.volume_trend([5, 6, 7], "WR") == "flat")
+check("wire: QB trend thresholds scale with attempt volume",
+      wb.volume_trend([20, 24, 30], "QB") == "rising"
+      and wb.volume_trend([28, 29, 30], "QB") == "flat")
+check("wire: short history is flat, never protected",
+      wb.volume_trend([10], "WR") == "flat"
+      and wb.volume_trend([], "WR") == "flat")
+_hutch = wb.annotate_drop_protection(
+    {"name": "Hutchinson", "pos": "WR",
+     "lines": [(12, 2.1, 3), (13, 12.3, 7), (14, 16.7, 10)],
+     "weighted_volume": wb.weighted_volume([3, 7, 10])})
+_fader = wb.annotate_drop_protection(
+    {"name": "Fader", "pos": "WR",
+     "lines": [(12, 14.0, 9), (13, 6.0, 5), (14, 2.0, 2)],
+     "weighted_volume": wb.weighted_volume([9, 5, 2])})
+check("wire: annotate flags rising protected, falling not",
+      _hutch["protected"] and _hutch["trend"] == "rising"
+      and not _fader["protected"] and _fader["trend"] == "falling")
+check("wire: protected bench excluded from suggested drop",
+      wb.pick_drop([_hutch, _fader], "WR")["name"] == "Fader")
+check("wire: protected drop only when no alternative, still named",
+      wb.pick_drop([_hutch], "WR")["name"] == "Hutchinson"
+      and wb.pick_drop([_hutch], "WR")["protected"])
+_rb_flat = wb.annotate_drop_protection(
+    {"name": "RBflat", "pos": "RB",
+     "lines": [(12, 5.0, 4), (13, 5.0, 4), (14, 5.0, 4)],
+     "weighted_volume": wb.weighted_volume([4, 4, 4])})
+check("wire: unprotected other-pos beats protected same-pos drop",
+      wb.pick_drop([_hutch, _rb_flat], "WR")["name"] == "RBflat")
+# Trend + level, not points: equal weighted volume, falling drops first
+# even with the bigger last score.
+_fall_pts = wb.annotate_drop_protection(
+    {"name": "FallPts", "pos": "WR",
+     "lines": [(12, 20.0, 10), (13, 9.0, 6), (14, 15.0, 4)],
+     "weighted_volume": 10.0})
+_flat_pts = wb.annotate_drop_protection(
+    {"name": "FlatPts", "pos": "WR",
+     "lines": [(12, 3.0, 5), (13, 3.0, 5), (14, 3.0, 5)],
+     "weighted_volume": 10.0})
+check("wire: drop ranking is trend+level, never last score",
+      wb.pick_drop([_flat_pts, _fall_pts], "WR")["name"] == "FallPts")
+# Bye/inactive weeks are absent from the feed: trend reads played
+# weeks only, so a bye zero never reads as falling volume.
+_bye = wb.annotate_drop_protection(
+    {"name": "ByeWeek", "pos": "QB",
+     "lines": [(12, 26.5, 30), (13, 9.8, 28), (14, 0, 0)],
+     "played_volumes": [30, 28], "weighted_volume": 36.0})
+check("wire: bye zero is not falling volume (played weeks only)",
+      _bye["trend"] == "flat" and _bye["volumes"] == [30, 28])
 
 
 print()
