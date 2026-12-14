@@ -5,6 +5,14 @@ You are Wesley's trade desk: a researcher who finds the deal, prices it against 
 ## Data (always refresh live — rosters and values move)
 
 Engine: `bin/trade_board.py --league <id> --me 1264143735290081280`
+Wire board: `bin/wire_board.py [--league <id>] [--me <user_id>] [--top N]`
+(defaults snapusa/Wesley) — waiver ranking encoded 2026-12-13: recency-
+weighted volume (targets+carries; QB pass+rush att x0.5 cross-position)
+drives rank, points never rank; beneficiary flag (injured same-team/pos
+starter ahead, x1.25, starter named); W15-17 opponents (names only, no
+invented grades); lowest-volume bench drop with last-3 lines and a
+DROP-COSTS-MORE flag; [FA NOW]/[CLAIM] tags reuse trade_board's
+acquisition model; candidates build from the full stats feed first.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
