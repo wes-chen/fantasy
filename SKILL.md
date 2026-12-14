@@ -24,7 +24,19 @@ defense faced via nflverse schedule, last 6 weeks recency-weighted
 matchup, printed per week as `(TE DvP #28/32)`; W15 rank is a
 tiebreaker multiplier bounded x1.05..x0.95, volume stays primary
 and DvP alone never reorders across a >~10% volume gap; missing
-schedule/stats = no grade, x1.0, never invented); lowest-volume
+schedule/stats = no grade, x1.0, never invented); efficiency-gap
+discount (2026-12-14, Wesley approved after the Sutton question —
+backtest Weeks 2-11 rolling windows, >=15 touches: <0.7 pts_ppr/
+touch with stable snaps -> next-3wk 9.6 mean/8.0 median ppg
+(n=77) vs normal 0.9-1.4 -> 10.7/10.1 (n=184), spike >1.8 ->
+10.8/10.1 so no high-efficiency bonus): <0.7 pts/touch on >=12
+touches with snaps not rising prints `[EFFICIENCY GAP: X.XX
+pts/tch x0.9N]` and discounts score x0.92..1.0 scaling with gap
+severity (Sutton 0.49, snaps 50/39/46 -> x0.96); rising snaps
+exempt (Allen 0.48 but snaps 14->32, role expanding — printed
+`[low eff ..., snaps rising — no discount]`); QBs excluded;
+pts/touch annotates every non-QB line; volume stays primary);
+lowest-volume
 bench drop with last-3 lines and a
 DROP-COSTS-MORE flag; [FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
