@@ -6548,6 +6548,66 @@ _bye = wb.annotate_drop_protection(
      "played_volumes": [30, 28], "weighted_volume": 36.0})
 check("wire: bye zero is not falling volume (played weeks only)",
       _bye["trend"] == "flat" and _bye["volumes"] == [30, 28])
+# Consensus sentiment (2026-12-14): annotation + disagreement flag,
+# NEVER a rank input — consensus chases last week's points.
+_cons = wb.load_consensus("/nonexistent/consensus.json")
+check("wire: missing consensus file -> None (pre-rule-9 behavior)",
+      _cons is None)
+_ranked = wb.rank_candidates([
+    {"name": f"P{i}", "pos": "RB", "weighted_volume": 20.0 - i,
+     "beneficiary": None} for i in range(1, 13)])
+_order_before = [c["name"] for c in _ranked]
+_scores_before = [c["score"] for c in _ranked]
+_crowd = wb.annotate_consensus(_ranked, {
+    "p1": {"name": "P1", "mentions": 4, "sources": ["RotoBaller"],
+           "note": "top add"},
+    "p3": {"name": "P3", "mentions": 0, "sources": [], "note": "absent"},
+    "hype spike": {"name": "Hype Spike", "mentions": 6,
+                   "sources": ["r/fantasyfootball"], "note": "TD chase"},
+    "p11": {"name": "P11", "mentions": 2, "sources": [], "note": ""},
+})
+check("wire: consensus annotates without reordering or rescoring",
+      [c["name"] for c in _ranked] == _order_before
+      and [c["score"] for c in _ranked] == _scores_before)
+check("wire: consensus mentions print on the line",
+      wb.fmt_consensus(_ranked[0]) == " [consensus: 4 mentions]")
+check("wire: explicit zero mentions reads absent, DISAGREE in top-5",
+      _ranked[2]["consensus"] is None
+      and "absent" in wb.fmt_consensus(_ranked[2])
+      and "DISAGREE" in wb.fmt_consensus(_ranked[2]))
+check("wire: engine top-5 missing from crowd flagged DISAGREE",
+      _ranked[1]["consensus_disagree"]
+      and "DISAGREE" in wb.fmt_consensus(_ranked[1]))
+check("wire: absent below top-5 is not a disagreement",
+      not _ranked[5]["consensus_disagree"]
+      and wb.fmt_consensus(_ranked[5]) == " [consensus: absent]")
+check("wire: crowd name outside engine top-10 flagged, sorted desc",
+      [e["name"] for e in _crowd] == ["Hype Spike", "P11"])
+check("wire: no consensus file -> no annotation, no crowd list",
+      wb.annotate_consensus(
+          [{"name": "X", "score": 1.0}], None) == []
+      and wb.fmt_consensus({"name": "X"}) == "")
+with tempfile.NamedTemporaryFile("w", suffix=".json",
+                                 delete=False) as _tf:
+    json.dump({"Kaytron Allen": {"mentions": 3,
+                                 "sources": ["PFN", "RotoBaller"],
+                                 "note": "top RB add"},
+               "Chris Bell": {"mentions": 0, "sources": [],
+                              "note": "absent from consensus"}},
+              _tf)
+    _cons_path = _tf.name
+_loaded = wb.load_consensus(_cons_path)
+check("wire: consensus JSON loads, names normalized, zero kept",
+      _loaded["kaytron allen"]["mentions"] == 3
+      and _loaded["chris bell"]["mentions"] == 0)
+os.unlink(_cons_path)
+with tempfile.NamedTemporaryFile("w", suffix=".json",
+                                 delete=False) as _tf:
+    _tf.write("not json {")
+    _bad_path = _tf.name
+check("wire: malformed consensus file -> None, board unaffected",
+      wb.load_consensus(_bad_path) is None)
+os.unlink(_bad_path)
 
 
 print()
