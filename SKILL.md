@@ -5,8 +5,11 @@ You are Wesley's trade desk: a researcher who finds the deal, prices it against 
 ## Data (always refresh live — rosters and values move)
 
 Engine: `bin/trade_board.py --league <id> --me 1264143735290081280`
-Wire board: `bin/wire_board.py [--league <id>] [--me <user_id>] [--top N]`
-(defaults snapusa/Wesley) — waiver ranking encoded 2026-12-13: recency-
+Wire board: `bin/wire_board.py [--league <id>] [--me <user_id>] [--top N]
+[--consensus <path>]`
+(defaults snapusa/Wesley; consensus defaults to the goal workspace
+`hidden_files/consensus.json` when present) — waiver ranking encoded
+2026-12-13: recency-
 weighted volume (targets+carries; QB pass+rush att x0.5 cross-position)
 drives rank, points never rank; beneficiary flag (injured same-team/pos
 starter ahead, x1.25, starter named); W15-17 opponents (names only, no
@@ -25,7 +28,17 @@ thresholds scale) is DO-NOT-DROP — excluded from suggested drops,
 named only with a `[DO-NOT-DROP: volume rising X->Y->Z]` warning when
 no unprotected alternative exists; drop candidates rank by trend +
 level (falling/flat low volume first), never by last score; the board
-prints a DROP PROTECTION table for Wesley's whole roster.
+prints a DROP PROTECTION table for Wesley's whole roster. Consensus
+sentiment (2026-12-14, Wesley's call): crowd waiver sentiment
+(r/fantasyfootball + consensus columns) prints WITH the rankings as
+`[consensus: N mentions]` / `[consensus: absent]` — a tiebreaker and
+disagreement flag, NEVER a rank input (consensus chases last week's
+points, the failure mode the volume rule avoids). Input JSON maps
+player name -> {mentions, sources, note} (explicit 0 = crowd-absent
+record); engine top-5 absent from consensus and consensus names
+outside the engine top-10 both carry `[DISAGREE]`; missing file =
+board exactly as before. The Monday waiver job refreshes
+consensus.json before ranking and reports disagreements explicitly.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
