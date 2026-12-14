@@ -6608,6 +6608,91 @@ with tempfile.NamedTemporaryFile("w", suffix=".json",
 check("wire: malformed consensus file -> None, board unaffected",
       wb.load_consensus(_bad_path) is None)
 os.unlink(_bad_path)
+# Defense-vs-position (2026-12-14, Helm vs IND / Tremble vs CIN):
+# streaming matchup grade, tiebreaker only (+-5%), volume primary.
+# Fixture: TE1 (TEN) vs IND scores 10 then 20; TE2 (CAR) vs CIN
+# scores 4 then 4. Weights for 2 weeks align newest: 0.9, 1.0.
+_dvp_players = {
+    "t1": {"full_name": "TE One", "team": "TEN", "position": "TE"},
+    "t2": {"full_name": "TE Two", "team": "CAR", "position": "TE"},
+    "r1": {"full_name": "RB One", "team": "TEN", "position": "RB"},
+}
+_dvp_stats = {
+    13: {"t1": {"gp": 1, "pts_ppr": 10.0},
+         "t2": {"gp": 1, "pts_ppr": 4.0},
+         "r1": {"gp": 1, "pts_ppr": 30.0}},
+    14: {"t1": {"gp": 1, "pts_ppr": 20.0},
+         "t2": {"gp": 1, "pts_ppr": 4.0},
+         "r1": {"gp": 0, "pts_ppr": 99.0}},  # inactive: never counts
+}
+_dvp_opp = {("TEN", 13): "IND", ("TEN", 14): "IND",
+            ("CAR", 13): "CIN", ("CAR", 14): "CIN"}
+_dvp_allowed = wb.compute_dvp(_dvp_stats, _dvp_players, _dvp_opp)
+check("wire: DvP aggregation recency-weighted pts allowed/game",
+      abs(_dvp_allowed[("IND", "TE")]
+          - (0.9 * 10 + 1.0 * 20) / 1.9) < 1e-9
+      and abs(_dvp_allowed[("CIN", "TE")] - 4.0) < 1e-9)
+check("wire: DvP inactive player never credited (gp gate)",
+      abs(_dvp_allowed[("IND", "RB")] - 0.9 * 30 / 1.9) < 1e-9)
+_dvp_ranks = wb.dvp_ranks(_dvp_allowed)
+check("wire: DvP rank 1 = most points allowed = best matchup",
+      _dvp_ranks[("IND", "TE")] == (1, 2)
+      and _dvp_ranks[("CIN", "TE")] == (2, 2))
+check("wire: DvP multiplier bounded +-5%, linear in rank",
+      abs(wb.dvp_multiplier(1, 32) - 1.05) < 1e-9
+      and abs(wb.dvp_multiplier(32, 32) - 0.95) < 1e-9
+      and abs(wb.dvp_multiplier(16, 32) - 1.0) < 0.01
+      and wb.dvp_multiplier(1, 2) == 1.05
+      and wb.dvp_multiplier(2, 2) == 0.95)
+check("wire: DvP missing/degenerate rank -> x1.0, never invented",
+      wb.dvp_multiplier(None, 32) == 1.0
+      and wb.dvp_multiplier(1, 1) == 1.0
+      and wb.dvp_multiplier(0, 0) == 1.0)
+# Tiebreaker only: best-vs-worst matchup flips a close rank but
+# never reorders across a large volume gap.
+_dvp_close = wb.rank_candidates([
+    {"name": "tough-matchup", "pos": "TE", "weighted_volume": 10.0,
+     "beneficiary": None, "dvp_mult": wb.dvp_multiplier(32, 32)},
+    {"name": "soft-matchup", "pos": "TE", "weighted_volume": 9.8,
+     "beneficiary": None, "dvp_mult": wb.dvp_multiplier(1, 32)}])
+check("wire: DvP breaks close ranks (streaming tiebreak)",
+      _dvp_close[0]["name"] == "soft-matchup")
+_dvp_gap = wb.rank_candidates([
+    {"name": "volume", "pos": "TE", "weighted_volume": 12.0,
+     "beneficiary": None, "dvp_mult": wb.dvp_multiplier(32, 32)},
+    {"name": "matchup-only", "pos": "TE", "weighted_volume": 10.0,
+     "beneficiary": None, "dvp_mult": wb.dvp_multiplier(1, 32)}])
+check("wire: DvP alone never reorders across a large volume gap",
+      _dvp_gap[0]["name"] == "volume")
+# Monday-pending / bye defense: opponent team has no gp player that
+# week, so the defense-week is not a phantom zero game.
+_dvp_pending = wb.compute_dvp(
+    {14: {"t1": {"gp": 1, "pts_ppr": 20.0}}},
+    _dvp_players,
+    {("TEN", 14): "IND", ("CAR", 14): "CIN"})
+check("wire: DvP unplayed defense-week never dilutes average",
+      ("CIN", "TE") not in _dvp_pending
+      and _dvp_pending[("IND", "TE")] == 20.0)
+# Annotation + formatting; missing schedule degrades gracefully.
+_dvp_cand = [{"name": "Helm-like", "pos": "TE", "team": "TEN",
+              "weighted_volume": 8.0, "beneficiary": None},
+             {"name": "NoSched", "pos": "TE", "team": "XXX",
+              "weighted_volume": 8.0, "beneficiary": None}]
+wb.annotate_dvp(_dvp_cand,
+                {"TEN": [(15, "IND"), (16, "CIN"), (17, None)]},
+                _dvp_ranks)
+check("wire: DvP annotate grades W15-17, mult keys off W15",
+      _dvp_cand[0]["dvp_grades"][0] == (15, "IND", 1, 2)
+      and _dvp_cand[0]["dvp_mult"] == 1.05
+      and "W15 vs IND (TE DvP #1/2)" in wb.fmt_dvp_sched(_dvp_cand[0])
+      and "W17 BYE" in wb.fmt_dvp_sched(_dvp_cand[0]))
+check("wire: DvP missing schedule -> no grade, x1.0, no crash",
+      _dvp_cand[1]["dvp_mult"] == 1.0
+      and wb.fmt_dvp_sched(_dvp_cand[1]) == ""
+      and wb.compute_dvp({}, {}, {}) == {}
+      and wb.dvp_ranks({}) == {}
+      and wb.annotate_dvp([{"name": "X", "pos": "TE", "team": "TEN"}],
+                          None, None)[0]["dvp_mult"] == 1.0)
 
 
 print()
