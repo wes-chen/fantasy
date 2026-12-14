@@ -17,7 +17,15 @@ NFL-motivation proxy (2026-12-13 tanking rule, record through last
 scored game in games.csv, printed on the line): evaluating team
 (max wins <=9) heir x1.10 / non-heir x0.95, rest-risk (>=11 wins)
 x0.92, contending x1.0. Proxy only — never state official
-elimination/clinch from it.
+elimination/clinch from it. Drop protection (2026-12-14
+Hutchinson/Hurst lesson — dropped while targets climbed 3->7->10 /
+6->3->9, then 16.7/25.5): a roster player with rising last-3 volume
+(latest > prior and > first week, latest >=4 touches, jump >=2; QB
+thresholds scale) is DO-NOT-DROP — excluded from suggested drops,
+named only with a `[DO-NOT-DROP: volume rising X->Y->Z]` warning when
+no unprotected alternative exists; drop candidates rank by trend +
+level (falling/flat low volume first), never by last score; the board
+prints a DROP PROTECTION table for Wesley's whole roster.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
