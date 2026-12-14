@@ -13,6 +13,11 @@ starter ahead, x1.25, starter named); W15-17 opponents (names only, no
 invented grades); lowest-volume bench drop with last-3 lines and a
 DROP-COSTS-MORE flag; [FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
+NFL-motivation proxy (2026-12-13 tanking rule, record through last
+scored game in games.csv, printed on the line): evaluating team
+(max wins <=9) heir x1.10 / non-heir x0.95, rest-risk (>=11 wins)
+x0.92, contending x1.0. Proxy only — never state official
+elimination/clinch from it.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
