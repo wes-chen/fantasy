@@ -6463,6 +6463,29 @@ _rb = {"name": "rb", "pos": "RB", "weighted_volume": 18.0,
 check("wire: QB attempt volume scaled cross-position",
       wb.rank_candidates([_qb, _rb])[0]["name"] == "rb")
 check("wire: LAR maps to nflverse LA", wb.NFLVERSE_TEAM["LAR"] == "LA")
+# NFL motivation proxy (2026-12-13 tanking rule): record through last
+# scored game; evaluating heir boosted, non-heir docked, locked seed
+# docked, contending neutral, missing record never invented.
+check("wire: evaluating heir x1.10 (Bell on 1-11 MIA)",
+      wb.motivation_of((1, 11, 0), "Douglas [!Questionable]")
+      == ("evaluating-heir", 1.10))
+check("wire: evaluating non-heir x0.95 (Cooper on 4-8 PHI)",
+      wb.motivation_of((4, 8, 0), None) == ("evaluating", 0.95))
+check("wire: rest-risk x0.92 at 11 wins",
+      wb.motivation_of((11, 1, 0), None) == ("rest-risk", 0.92))
+check("wire: contending neutral (6-6 CAR, Tremble)",
+      wb.motivation_of((6, 6, 0), "Waller [!Out]")
+      == ("contending", 1.0))
+check("wire: max-wins boundary — 5-7 can still reach 10, contending",
+      wb.motivation_of((5, 7, 0), None) == ("contending", 1.0))
+check("wire: missing record -> no flag, x1.0",
+      wb.motivation_of(None, "X [!Out]") == (None, 1.0))
+_motiv = [{"name": "heir", "weighted_volume": 10.0,
+           "beneficiary": "S [!Out]", "motivation_mult": 1.10},
+          {"name": "plain", "weighted_volume": 13.0,
+           "beneficiary": None, "motivation_mult": 0.95}]
+check("wire: motivation mult enters score",
+      wb.rank_candidates(_motiv)[0]["name"] == "heir")
 
 
 print()
