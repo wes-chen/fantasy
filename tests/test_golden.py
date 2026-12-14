@@ -6448,6 +6448,77 @@ check("wire: beneficiary names injured starter ahead on same team/pos",
       wb.beneficiary_of("1", _players) == "Starter [!Out]")
 check("wire: beneficiary ignores other teams and players behind",
       wb.beneficiary_of("2", _players) is None)
+# Beneficiary freshness gate (2026-12-14 Singletary lesson): a
+# Questionable starter who played a full role in his team's latest
+# played week has his job back — no boost, stale note instead.
+# Out/IR is a declared absence; Q-but-missed (Waller/Tremble) and
+# Q-but-exited-early keep the boost.
+_q_players = {
+    "1": {"full_name": "Heir", "team": "NYG", "position": "RB",
+          "search_rank": 660},
+    "2": {"full_name": "Cam Skattebo", "team": "NYG", "position": "RB",
+          "search_rank": 37, "injury_status": "Questionable",
+          "depth_chart_order": 1},
+}
+_q_detail = wb.beneficiary_detail("1", _q_players)
+check("wire: beneficiary_detail carries starter id/status/team",
+      _q_detail["starter_id"] == "2"
+      and _q_detail["status"] == "Questionable"
+      and _q_detail["team"] == "NYG"
+      and wb.beneficiary_of("1", _q_players)
+      == "Cam Skattebo [!Questionable]")
+_fresh, _note = wb.beneficiary_freshness(
+    _q_detail,
+    {13: {"2": {"gp": None}},
+     14: {"2": {"gp": 1, "rush_att": 11, "rec_tgt": 1}}},
+    "RB", team_played={13, 14})
+check("wire: Q starter played full role W14 -> stale, no boost "
+      "(Singletary shape)",
+      not _fresh and "played W14 (12 tch)" in _note
+      and "no boost" in _note)
+check("wire: Q starter missed latest played week -> fresh "
+      "(Waller/Tremble shape)",
+      wb.beneficiary_freshness(
+          _q_detail, {14: {"2": {"gp": None}}}, "RB",
+          team_played={14}) == (True, None))
+check("wire: Q starter exited early (<6 tch) -> fresh",
+      wb.beneficiary_freshness(
+          _q_detail,
+          {14: {"2": {"gp": 1, "rush_att": 3, "rec_tgt": 1}}},
+          "RB", team_played={14}) == (True, None))
+check("wire: Out/IR beneficiary always fresh, even if he played",
+      wb.beneficiary_freshness(
+          {"label": "S [!IR]", "starter_id": "2", "status": "IR",
+           "team": "NYG"},
+          {14: {"2": {"gp": 1, "rush_att": 20}}}, "RB",
+          team_played={14}) == (True, None))
+# Monday-night team not yet kicked off: latest week unplayed, so the
+# gate reads the latest PLAYED week — a starter who missed that one
+# stays fresh, and the unplayed week never manufactures staleness
+# or freshness by itself.
+check("wire: unplayed latest week -> gate reads latest played week",
+      wb.beneficiary_freshness(
+          _q_detail,
+          {13: {"2": {"gp": None}}, 14: {}},
+          "RB", team_played={13}) == (True, None)
+      and not wb.beneficiary_freshness(
+          _q_detail,
+          {13: {"2": {"gp": 1, "rush_att": 12}}, 14: {}},
+          "RB", team_played={13})[0])
+check("wire: no played week in window -> unverified, fresh",
+      wb.beneficiary_freshness(_q_detail, {14: {}}, "RB",
+                               team_played=set()) == (True, None)
+      and wb.beneficiary_freshness(None, {}, "RB") == (False, None))
+# QB attempt volume scales: 8 attempts is a cameo, 30 is the job back.
+_qb_detail = {"label": "QB1 [!Questionable]", "starter_id": "9",
+              "status": "Questionable", "team": "KC"}
+check("wire: Q QB freshness threshold scales with attempts",
+      wb.beneficiary_freshness(
+          _qb_detail, {14: {"9": {"gp": 1, "pass_att": 8}}}, "QB",
+          team_played={14}) == (True, None)
+      and not wb.beneficiary_freshness(
+          _qb_detail, {14: {"9": {"gp": 1, "pass_att": 30}}}, "QB",
+          team_played={14})[0])
 _bench = [{"name": "wr-low", "pos": "WR", "weighted_volume": 2.0},
           {"name": "rb-low", "pos": "RB", "weighted_volume": 1.0},
           {"name": "wr-high", "pos": "WR", "weighted_volume": 9.0}]
