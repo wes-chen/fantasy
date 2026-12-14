@@ -47,10 +47,24 @@ Ranking rules, from the season's waiver lessons:
      suggested drops, named only with an explicit warning when no
      unprotected alternative exists. Drop candidates rank by trend +
      level (falling/flat low volume first), never by points.
+  9. Consensus sentiment (2026-12-14, Wesley's call): crowd waiver
+     sentiment (r/fantasyfootball threads + consensus columns) prints
+     WITH the rankings as a tiebreaker and disagreement flag, NEVER
+     a rank input — consensus chases last week's points, the exact
+     failure mode the volume rule avoids. Input is an optional JSON
+     file mapping player name -> {mentions, sources, note}; each
+     ranked line prints [consensus: N mentions] or
+     [consensus: absent]. Engine top-5 absent from consensus, and
+     consensus names missing from the engine top-10, both carry a
+     DISAGREE flag. Ranking math is untouched; missing file = the
+     board exactly as before.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
-Defaults: snapusa 1320161122837368832 / Wesley 1264143735290081280.
+                [--consensus <path>]
+Defaults: snapusa 1320161122837368832 / Wesley 1264143735290081280;
+consensus defaults to the goal workspace hidden_files/consensus.json
+when present.
 """
 import argparse, csv, gzip, json, os, sys, time, urllib.request
 
@@ -77,6 +91,12 @@ MOTIVATION_MULT = {"evaluating-heir": 1.10, "evaluating": 0.95,
 POS_SCALE = {"QB": 0.5, "RB": 1.0, "WR": 1.0, "TE": 1.0}
 # Sleeper vs nflverse team abbrevs (LAR printed phantom W15-17 BYEs).
 NFLVERSE_TEAM = {"LAR": "LA"}
+# Consensus sentiment (rule 9): annotation only, never rank input.
+DEFAULT_CONSENSUS = os.path.expanduser(
+    "~/workspace/goals/fantasy-football-2026-season-monitoring/"
+    "hidden_files/consensus.json")
+CONSENSUS_ENGINE_TOP = 5   # engine top-N absent from crowd = DISAGREE
+CONSENSUS_CROWD_TOP = 10   # crowd name outside engine top-N = DISAGREE
 
 
 def get(url):
@@ -198,6 +218,83 @@ def rank_candidates(candidates):
     return sorted(candidates, key=lambda c: -c["score"])
 
 
+def _consensus_key(name):
+    return " ".join(str(name or "").strip().lower().split())
+
+
+def load_consensus(path):
+    """Consensus-sentiment map {player name: {mentions, sources,
+    note}} from JSON, keyed by normalized name. Missing/unreadable/
+    malformed file -> None (board renders exactly as before rule 9).
+    Entries with mentions <= 0 are kept: an explicit zero is the
+    crowd-absent record (Bell/Savion/Abdullah, 2026-12-13), and it
+    must read absent, not unknown."""
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path) as fh:
+            raw = json.load(fh)
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for name, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            mentions = int(entry.get("mentions") or 0)
+        except (TypeError, ValueError):
+            mentions = 0
+        out[_consensus_key(name)] = {
+            "name": name, "mentions": mentions,
+            "sources": entry.get("sources") or [],
+            "note": entry.get("note") or "",
+        }
+    return out
+
+
+def annotate_consensus(ranked, consensus):
+    """Attach consensus annotation to ranked candidates IN PLACE,
+    order and scores untouched (rule 9: sentiment is a tiebreaker /
+    disagreement flag, never a rank input). Each candidate gains
+    'consensus' (entry dict or None) and 'consensus_disagree'
+    (engine top-5 the crowd hasn't priced). Returns the crowd-only
+    disagreement list: consensus names with mentions > 0 missing
+    from the engine top-10, most-mentioned first — the crowd
+    chasing a spike the volume board doesn't see, or a role change
+    the stats feed hasn't caught. consensus None -> no annotation,
+    empty list (pre-rule-9 behavior)."""
+    if consensus is None:
+        return []
+    for i, c in enumerate(ranked, 1):
+        entry = consensus.get(_consensus_key(c.get("name")))
+        present = bool(entry and entry["mentions"] > 0)
+        c["consensus"] = entry if present else None
+        c["consensus_disagree"] = i <= CONSENSUS_ENGINE_TOP and not present
+    engine_top = {_consensus_key(c.get("name"))
+                  for c in ranked[:CONSENSUS_CROWD_TOP]}
+    crowd_only = [e for key, e in consensus.items()
+                  if e["mentions"] > 0 and key not in engine_top]
+    return sorted(crowd_only, key=lambda e: -e["mentions"])
+
+
+def fmt_consensus(c):
+    """[consensus: N mentions] / [consensus: absent], plus the
+    DISAGREE flag on an engine top-5 name the crowd hasn't priced.
+    Unannotated candidate (no consensus file) -> empty string."""
+    if "consensus" not in c:
+        return ""
+    entry = c.get("consensus")
+    if entry:
+        txt = f" [consensus: {entry['mentions']} mentions]"
+    else:
+        txt = " [consensus: absent]"
+    if c.get("consensus_disagree"):
+        txt += " [DISAGREE: engine top-5, crowd absent]"
+    return txt
+
+
 # Drop protection (rule 8): rising-volume thresholds. Latest week must
 # be a real role (>=4 touches) and the jump a real jump (>=2), so
 # 0->0->1 noise never protects anyone. QB attempt volume scales by
@@ -301,6 +398,9 @@ def main():
     ap.add_argument("--league", default="1320161122837368832")
     ap.add_argument("--me", default="1264143735290081280")
     ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--consensus", default=DEFAULT_CONSENSUS,
+                    help="consensus-sentiment JSON (rule 9); "
+                         "missing file = no annotation")
     ap.add_argument("--players-cache",
                     default=os.path.expanduser(
                         "~/workspace/sleeper/players.json"))
@@ -370,6 +470,9 @@ def main():
         c["motivation_mult"] = mult
         c["team_record"] = record
     ranked = rank_candidates(candidates)
+    # Rule 9: annotate AFTER ranking — sentiment never reorders.
+    consensus = load_consensus(a.consensus)
+    crowd_only = annotate_consensus(ranked, consensus)
 
     # Drop pool: my bench (not starters, not reserve/IR occupants).
     # Roster table: every rostered player with last-3 volume + trend
@@ -446,6 +549,9 @@ def main():
     print(f"Full-feed check: {len(feed_ids)} players in W{weeks[0]}-"
           f"W{weeks[-1]} stats feed, {len(ranked)} free agents with "
           f"volume. Waiver priority (reset order): #{priority}.")
+    if consensus is not None:
+        print("Consensus sentiment annotated (tiebreaker/disagreement "
+              "flag only, never rank input).")
     for i, c in enumerate(ranked[:a.top], 1):
         path = tb.acquisition_path(
             c["pid"], recent_drops, clear_days, now_ms,
@@ -498,8 +604,23 @@ def main():
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
               f"score {c['score']:.1f} (wvol {c['weighted_volume']:.1f}) "
-              f"[{fmt_lines(c['lines'])}]{bene}{motiv} {tag}{sched} "
-              f"|{drop_txt}")
+              f"[{fmt_lines(c['lines'])}]{bene}{motiv} {tag}{sched}"
+              f"{fmt_consensus(c)} |{drop_txt}")
+
+    # Rule 9, other direction: crowd names the engine top-10 doesn't
+    # carry. Printed, never ranked in — chat prices whether it's a
+    # spike chase or a role change the feed hasn't caught.
+    if crowd_only:
+        print()
+        print("=== CONSENSUS DISAGREEMENTS — crowd names outside "
+              "engine top-10 [DISAGREE] ===")
+        for e in crowd_only:
+            src = (f" ({', '.join(e['sources'])})"
+                   if e["sources"] else "")
+            note = f" — {e['note']}" if e["note"] else ""
+            print(f"{e['name']} [consensus: {e['mentions']} mentions]"
+                  f"{src}{note} [DISAGREE: crowd present, "
+                  f"engine outside top-10]")
 
     # Drop-protection table (rule 8): bench first in drop order
     # (most droppable first), then starters, then IR. Rising volume
