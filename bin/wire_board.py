@@ -38,6 +38,15 @@ Ranking rules, from the season's waiver lessons:
        contending: x1.00, full volume.
      The flag prints the record it came from so chat can verify; a
      stale games feed degrades to no flag, never an invented record.
+  8. Drop protection (2026-12-14, Hutchinson/Hurst lesson): Xavier
+     Hutchinson (targets 3->7->10, then 16.7 pts) and Ted Hurst III
+     (6->3->9, then 25.5) were dropped while their volume was
+     climbing — drop evaluation priced last score, not volume trend.
+     A roster player whose last-3 volume is RISING (see volume_trend
+     for the exact definition) is DO-NOT-DROP: excluded from
+     suggested drops, named only with an explicit warning when no
+     unprotected alternative exists. Drop candidates rank by trend +
+     level (falling/flat low volume first), never by points.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -189,14 +198,88 @@ def rank_candidates(candidates):
     return sorted(candidates, key=lambda c: -c["score"])
 
 
+# Drop protection (rule 8): rising-volume thresholds. Latest week must
+# be a real role (>=4 touches) and the jump a real jump (>=2), so
+# 0->0->1 noise never protects anyone. QB attempt volume scales by
+# POS_SCALE, so thresholds divide by the scale (QB: >=8 att, jump >=4).
+RISING_MIN_LATEST = 4
+RISING_MIN_JUMP = 2
+# Drop ranking: trend-adjusted volume, lowest drops first. A falling
+# role is worth less than its weighted volume says; a rising one more
+# (and is usually protected outright anyway).
+TREND_MULT = {"falling": 0.7, "flat": 1.0, "rising": 1.5}
+
+
+def volume_trend(volumes, pos=None):
+    """'rising' / 'falling' / 'flat' over the last up-to-3 weekly
+    volumes, oldest first. Rising (DO-NOT-DROP) is defined exactly:
+    latest > prior week AND latest > first week of the window (the
+    3-week trend is positive, not just a one-week blip back to par)
+    AND latest >= RISING_MIN_LATEST touches AND latest-prior >=
+    RISING_MIN_JUMP. Hutchinson 3->7->10 and Hurst 6->3->9 both
+    qualify; 0->0->1 and 8->3->8 do not. Falling mirrors the
+    direction tests plus the jump threshold (30->28 QB attempts is
+    noise, not a shrinking role). Fewer than 2 weeks: flat."""
+    vols = [v or 0 for v in list(volumes)[-3:]]
+    if len(vols) < 2:
+        return "flat"
+    scale = POS_SCALE.get(pos, 1.0)
+    latest, prior, first = vols[-1], vols[-2], vols[0]
+    if (latest > prior and latest > first
+            and latest >= RISING_MIN_LATEST / scale
+            and latest - prior >= RISING_MIN_JUMP / scale):
+        return "rising"
+    if (latest < prior and latest < first
+            and prior - latest >= RISING_MIN_JUMP / scale):
+        return "falling"
+    return "flat"
+
+
+def annotate_drop_protection(entry):
+    """Attach volumes/trend/protected to a roster entry dict with
+    'lines' (build_lines output) + 'pos'. Protected = rising volume.
+    Trend reads PLAYED weeks only when 'played_volumes' is present:
+    a bye/inactive week is absent from the stats feed, and a bye zero
+    is not falling volume (Javonte/Dak W14 bye read 32->17->0 /
+    30->28->0 before this). Returns the entry."""
+    volumes = entry.get("played_volumes")
+    if volumes is None:
+        volumes = [vol for _, _, vol in entry.get("lines") or []]
+    entry["volumes"] = volumes
+    entry["trend"] = volume_trend(volumes, entry.get("pos"))
+    entry["protected"] = entry["trend"] == "rising"
+    return entry
+
+
+def _drop_score(b):
+    """Trend+level drop ranking, lowest drops first. Entries without
+    trend annotation (legacy/test dicts) read flat/unprotected."""
+    return (b["weighted_volume"] * POS_SCALE.get(b.get("pos"), 1.0)
+            * TREND_MULT.get(b.get("trend"), 1.0))
+
+
 def pick_drop(bench, pos):
-    """Lowest weighted-volume bench player at pos, else overall lowest.
-    bench: dicts with pos + weighted_volume. None when bench empty."""
+    """Suggested drop: trend+level ranking (falling/flat low volume
+    first, never points), same position preferred. Rising-volume
+    (DO-NOT-DROP) bench players are excluded while any unprotected
+    alternative exists — same-pos unprotected, then any unprotected,
+    then same-pos protected, then any protected; the caller renders
+    the DO-NOT-DROP warning off b['protected'] in the last two cases.
+    bench: dicts with pos + weighted_volume (+ trend/protected when
+    annotated). None when bench empty."""
     if not bench:
         return None
     same = [b for b in bench if b["pos"] == pos]
-    pool = same or bench
-    return min(pool, key=lambda b: b["weighted_volume"])
+    for pool in ([b for b in same if not b.get("protected")],
+                 [b for b in bench if not b.get("protected")],
+                 same, bench):
+        if pool:
+            return min(pool, key=_drop_score)
+    return None
+
+
+def fmt_volumes(volumes):
+    return "->".join(f"{v:g}" for v in volumes) or "no data"
 
 
 def build_lines(pid, weekly_stats, pos):
@@ -289,25 +372,41 @@ def main():
     ranked = rank_candidates(candidates)
 
     # Drop pool: my bench (not starters, not reserve/IR occupants).
-    bench = []
+    # Roster table: every rostered player with last-3 volume + trend
+    # flag (rule 8) — starters/IR shown for context, bench is the pool.
+    bench, roster_table = [], []
     if mine:
         starters = set(str(p) for p in (mine.get("starters") or []))
         reserve = set(str(p) for p in (mine.get("reserve") or []))
         for pid in (mine.get("players") or []):
             pid = str(pid)
-            if pid in starters or pid in reserve:
-                continue
             p = players.get(pid) or {}
-            if p.get("position") not in POSITIONS:
+            pos = p.get("position")
+            role = ("IR" if pid in reserve else
+                    "starter" if pid in starters else "bench")
+            if pos not in POSITIONS:
+                roster_table.append({
+                    "pid": pid, "role": role, "pos": pos or "?",
+                    "team": p.get("team"),
+                    "name": p.get("full_name")
+                    or f"{p.get('team')} {pos}",
+                    "volumes": [], "trend": "n/a", "protected": False,
+                    "lines": [], "weighted_volume": 0})
                 continue
-            lines = build_lines(pid, weekly_stats, p["position"])
-            bench.append({
+            lines = build_lines(pid, weekly_stats, pos)
+            played = [week_volume(weekly_stats[wk][pid], pos)
+                      for wk in sorted(weekly_stats)
+                      if (weekly_stats[wk].get(pid) or {}).get("gp")]
+            entry = annotate_drop_protection({
                 "pid": pid, "name": p.get("full_name") or pid,
-                "pos": p["position"], "team": p.get("team"),
-                "lines": lines,
+                "pos": pos, "team": p.get("team"), "role": role,
+                "lines": lines, "played_volumes": played,
                 "weighted_volume": weighted_volume(
                     [vol for _, _, vol in lines]),
             })
+            roster_table.append(entry)
+            if role == "bench":
+                bench.append(entry)
 
     # Acquisition timing: recent drops + game kickoffs, trade-board model.
     recent_drops = {}
@@ -384,15 +483,39 @@ def main():
                       if drop["weighted_volume"]
                       * POS_SCALE.get(drop["pos"], 1.0) > c["score"]
                       else "")
+            # Rule 8: a protected drop surfaces only when no
+            # unprotected alternative exists — say so, with the trend.
+            protect = (f" [DO-NOT-DROP: volume rising "
+                       f"{fmt_volumes(drop.get('volumes') or [])} — "
+                       f"no unprotected alternative]"
+                       if drop.get("protected") else
+                       f" [trend {drop.get('trend', 'flat')} "
+                       f"{fmt_volumes(drop.get('volumes') or [])}]")
             drop_txt = (f" DROP {drop['name']} "
                         f"({drop['pos']},{drop['team']}) "
-                        f"[{fmt_lines(drop['lines'])}]{costly}")
+                        f"[{fmt_lines(drop['lines'])}]{protect}{costly}")
         else:
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
               f"score {c['score']:.1f} (wvol {c['weighted_volume']:.1f}) "
               f"[{fmt_lines(c['lines'])}]{bene}{motiv} {tag}{sched} "
               f"|{drop_txt}")
+
+    # Drop-protection table (rule 8): bench first in drop order
+    # (most droppable first), then starters, then IR. Rising volume
+    # = DO-NOT-DROP, excluded from suggested drops above.
+    if roster_table:
+        print()
+        print("=== DROP PROTECTION — my roster (last-3 volume trend; "
+              "rising = DO-NOT-DROP) ===")
+        role_order = {"bench": 0, "starter": 1, "IR": 2}
+        for e in sorted(roster_table,
+                        key=lambda e: (role_order.get(e["role"], 3),
+                                       _drop_score(e))):
+            flag = (" [DO-NOT-DROP]" if e["protected"] else "")
+            print(f"{e['name']} ({e['pos']},{e['team']}) [{e['role']}] "
+                  f"vol {fmt_volumes(e['volumes'])} "
+                  f"trend {e['trend']}{flag}")
 
 
 if __name__ == "__main__":
