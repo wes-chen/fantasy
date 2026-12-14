@@ -12,7 +12,12 @@ Wire board: `bin/wire_board.py [--league <id>] [--me <user_id>] [--top N]
 2026-12-13: recency-
 weighted volume (targets+carries; QB pass+rush att x0.5 cross-position)
 drives rank, points never rank; beneficiary flag (injured same-team/pos
-starter ahead, x1.25, starter named); W15-17 opponents each graded by defense-vs-position
+starter ahead, x1.25, starter named; freshness-gated 2026-12-14
+Singletary lesson — a Questionable starter who played a full role
+(>=6 touches) in his team's latest played week has his job back, so
+his backup gets no boost and no evaluating-heir multiplier, printed
+`[BENEFICIARY STALE: ... played W.. — no boost]`; Out/Doubtful/IR
+and Q-but-missed/exited-early keep the boost); W15-17 opponents each graded by defense-vs-position
 (DvP, 2026-12-14 streaming rule — Sleeper pts_ppr mapped to the
 defense faced via nflverse schedule, last 6 weeks recency-weighted
 0.5->1.0, points allowed/game; rank #1/32 = most allowed = best
