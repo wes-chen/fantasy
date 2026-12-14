@@ -25,12 +25,25 @@ Ranking rules, from the season's waiver lessons:
   6. Candidates build from the FULL Sleeper stats feed first, then filter
      to free agents (wire-scan skill): never-rostered players included;
      the wire is never declared dry from the league feed alone.
+  7. NFL team motivation (2026-12-13, Wesley: "consider strength of
+     next opponent they could be tanking" — NFL teams, not fantasy
+     teams). Record-based proxy from scored games in nflverse
+     games.csv, never an official elimination/clinch claim:
+       evaluating (max possible wins <= 9): heir/beneficiary volume
+         x1.10 (tanking teams feed the replacement — Bell's 8 targets
+         after Douglas exited, on 1-11 Miami), non-heir x0.95
+         (veteran benching / QB downgrade risk — Cooper in Philly).
+       rest-risk (wins >= 11, locked-seed proxy): x0.92 — starters
+         rest late, ceiling shrinks in the fantasy playoffs.
+       contending: x1.00, full volume.
+     The flag prints the record it came from so chat can verify; a
+     stale games feed degrades to no flag, never an invented record.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
 Defaults: snapusa 1320161122837368832 / Wesley 1264143735290081280.
 """
-import argparse, json, os, sys, time, urllib.request
+import argparse, csv, gzip, json, os, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fantasy_insights as fi
@@ -42,6 +55,13 @@ HURT = tb.HURT  # Out/IR/Doubtful/Suspended: never suggest adding
 BENEFICIARY_STATUSES = ("Out", "Doubtful", "IR", "Questionable")
 VOLUME_WEIGHTS = (0.5, 0.75, 1.0)  # oldest -> newest of last 3 weeks
 BENEFICIARY_BOOST = 1.25
+# NFL motivation proxy (rule 7): thresholds on the record through the
+# last scored game in the feed. 17-game season; max wins = W + games
+# left. <=9 max wins cannot reach the usual 10-win playoff cutoff.
+EVALUATING_MAX_WINS = 9
+REST_RISK_WINS = 11
+MOTIVATION_MULT = {"evaluating-heir": 1.10, "evaluating": 0.95,
+                   "rest-risk": 0.92, "contending": 1.0}
 # Cross-position scale: a QB's 30 pass attempts are not 30 RB touches.
 # Without this, stale backup QBs (Mariota/Mac Jones, zero W14 volume)
 # outranked every RB/WR on the first live run (2026-12-13).
@@ -103,15 +123,69 @@ def beneficiary_of(pid, players):
     return f"{o.get('full_name')} [!{o.get('injury_status')}]"
 
 
+def motivation_of(record, beneficiary):
+    """(flag, multiplier) from a (W, L, T) record + heir status.
+    Record proxy only — never an official elimination/clinch claim.
+    None record (feed missing/stale) -> no flag, x1.0."""
+    if not record:
+        return None, 1.0
+    wins, losses, ties = record
+    max_wins = wins + (17 - wins - losses - ties)
+    if wins >= REST_RISK_WINS:
+        flag = "rest-risk"
+    elif max_wins <= EVALUATING_MAX_WINS:
+        flag = "evaluating-heir" if beneficiary else "evaluating"
+    else:
+        flag = "contending"
+    return flag, MOTIVATION_MULT[flag]
+
+
+def load_team_records(games_gz, season="2026"):
+    """{team: (W, L, T)} from scored regular-season rows in nflverse
+    games.csv. Unscored (future) rows are skipped, so the record runs
+    through the last scored game in the feed — which can lag the
+    current week. Raises on an unreadable file; caller degrades."""
+    records = {}
+    opener = gzip.open if str(games_gz).endswith(".gz") else open
+    with opener(games_gz, "rt") as fh:
+        for r in csv.DictReader(fh):
+            if (r.get("game_type") or r.get("season_type")) != "REG":
+                continue
+            if str(r.get("season") or "") != str(season):
+                continue
+            try:
+                away_score = int(r["away_score"])
+                home_score = int(r["home_score"])
+            except (KeyError, TypeError, ValueError):
+                continue  # unscored/future game
+            for team, own, opp in ((r.get("away_team"), away_score,
+                                    home_score),
+                                   (r.get("home_team"), home_score,
+                                    away_score)):
+                if not team:
+                    continue
+                w, l, t = records.get(team, (0, 0, 0))
+                if own > opp:
+                    w += 1
+                elif own < opp:
+                    l += 1
+                else:
+                    t += 1
+                records[team] = (w, l, t)
+    return records
+
+
 def rank_candidates(candidates):
     """candidates: dicts with weighted_volume + beneficiary (name/None).
-    Score = weighted volume, xBENEFICIARY_BOOST when flagged. Points
-    never enter the score. Returns sorted desc with 'score' attached."""
+    Score = weighted volume, xBENEFICIARY_BOOST when flagged, x the
+    NFL-motivation multiplier when present. Points never enter the
+    score. Returns sorted desc with 'score' attached."""
     for c in candidates:
         c["score"] = (c["weighted_volume"]
                       * POS_SCALE.get(c.get("pos"), 1.0)
                       * (BENEFICIARY_BOOST if c.get("beneficiary")
-                         else 1.0))
+                         else 1.0)
+                      * c.get("motivation_mult", 1.0))
     return sorted(candidates, key=lambda c: -c["score"])
 
 
@@ -197,6 +271,21 @@ def main():
             "beneficiary": beneficiary_of(pid, players),
             "injury": p.get("injury_status") or "",
         })
+    # NFL motivation needs the games feed; load it before ranking.
+    # Degrade to no flag on any failure — never an invented record.
+    team_records = {}
+    try:
+        games = fi.nflverse_paths(keys=["games"])["games"]
+        team_records = load_team_records(games)
+    except Exception:
+        games = None
+    for c in candidates:
+        record = team_records.get(
+            NFLVERSE_TEAM.get(c["team"], c["team"]))
+        flag, mult = motivation_of(record, c["beneficiary"])
+        c["motivation"] = flag
+        c["motivation_mult"] = mult
+        c["team_record"] = record
     ranked = rank_candidates(candidates)
 
     # Drop pool: my bench (not starters, not reserve/IR occupants).
@@ -236,7 +325,8 @@ def main():
                         recent_drops[str(pid)] = c
     kickoffs, playoff_opps = {}, {}
     try:
-        games = fi.nflverse_paths(keys=["games"])["games"]
+        if games is None:
+            games = fi.nflverse_paths(keys=["games"])["games"]
         kickoffs = fi.load_game_kickoffs(games, week=nfl_week)
         playoff_opps, _missing = fi.load_playoff_opponents(
             games, [15, 16, 17])
@@ -251,7 +341,9 @@ def main():
 
     print(f"=== WIRE BOARD — {league.get('name')} (NFL Week {nfl_week}) ===")
     print("Ranked by recency-weighted volume (targets+carries, QB "
-          "pass+rush att), beneficiary x1.25. Points shown, never rank.")
+          "pass+rush att), beneficiary x1.25, NFL-motivation proxy "
+          "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92). "
+          "Points shown, never rank.")
     print(f"Full-feed check: {len(feed_ids)} players in W{weeks[0]}-"
           f"W{weeks[-1]} stats feed, {len(ranked)} free agents with "
           f"volume. Waiver priority (reset order): #{priority}.")
@@ -272,6 +364,12 @@ def main():
             tag = f"[CLAIM — {eta}; burns #{priority}]"
         bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
                 if c["beneficiary"] else "")
+        motiv = ""
+        if c.get("motivation") and c["motivation"] != "contending":
+            w, l, t = c["team_record"]
+            motiv = (f" [NFL {c['team']} {w}-{l}"
+                     + (f"-{t}" if t else "")
+                     + f" {c['motivation']} x{c['motivation_mult']:.2f}]")
         inj = f" [!{c['injury']}]" if c["injury"] else ""
         opps = playoff_opps.get(
             NFLVERSE_TEAM.get(c["team"], c["team"])) or []
@@ -293,7 +391,8 @@ def main():
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
               f"score {c['score']:.1f} (wvol {c['weighted_volume']:.1f}) "
-              f"[{fmt_lines(c['lines'])}]{bene} {tag}{sched} |{drop_txt}")
+              f"[{fmt_lines(c['lines'])}]{bene}{motiv} {tag}{sched} "
+              f"|{drop_txt}")
 
 
 if __name__ == "__main__":
