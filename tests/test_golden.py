@@ -6557,11 +6557,12 @@ _motiv = [{"name": "heir", "weighted_volume": 10.0,
            "beneficiary": None, "motivation_mult": 0.95}]
 check("wire: motivation mult enters score",
       wb.rank_candidates(_motiv)[0]["name"] == "heir")
-# Drop protection (2026-12-14 Hutchinson/Hurst lesson): rising last-3
-# volume = DO-NOT-DROP; drop ranking prices trend + level, not points.
-check("wire: Hutchinson shape 3->7->10 is rising/protected",
+# Drop protection (2026-12-14 Hutchinson/Hurst lesson, softened same
+# day: rising volume raises the bar x1.5, doesn't close the door);
+# drop ranking prices trend + level, not points.
+check("wire: Hutchinson shape 3->7->10 is rising/bar-raised",
       wb.volume_trend([3, 7, 10], "WR") == "rising")
-check("wire: Hurst shape 6->3->9 is rising/protected",
+check("wire: Hurst shape 6->3->9 is rising/bar-raised",
       wb.volume_trend([6, 3, 9], "WR") == "rising")
 check("wire: falling volume is falling/droppable",
       wb.volume_trend([10, 7, 3], "WR") == "falling")
@@ -6588,16 +6589,41 @@ _fader = wb.annotate_drop_protection(
 check("wire: annotate flags rising protected, falling not",
       _hutch["protected"] and _hutch["trend"] == "rising"
       and not _fader["protected"] and _fader["trend"] == "falling")
-check("wire: protected bench excluded from suggested drop",
+check("wire: rising bench drops after falling bench (bar raised)",
       wb.pick_drop([_hutch, _fader], "WR")["name"] == "Fader")
-check("wire: protected drop only when no alternative, still named",
+check("wire: rising drop still named when he is the bench",
       wb.pick_drop([_hutch], "WR")["name"] == "Hutchinson"
       and wb.pick_drop([_hutch], "WR")["protected"])
+# Softened rule: equal weighted volume, flat drops before rising
+# (x1.5 penalty); but a rising player with a clearly weaker role
+# still beats a high-volume flat player — door stays open.
+_rise_eq = wb.annotate_drop_protection(
+    {"name": "RiseEq", "pos": "WR",
+     "lines": [(12, 3.0, 3), (13, 6.0, 5), (14, 9.0, 8)],
+     "weighted_volume": 10.0})
+_flat_eq = wb.annotate_drop_protection(
+    {"name": "FlatEq", "pos": "WR",
+     "lines": [(12, 6.0, 6), (13, 6.0, 6), (14, 6.0, 6)],
+     "weighted_volume": 10.0})
+check("wire: comparable flat drops before rising (x1.5 bar)",
+      wb.pick_drop([_rise_eq, _flat_eq], "WR")["name"] == "FlatEq"
+      and wb.TREND_MULT["rising"] == 1.5)
+_rise_weak = wb.annotate_drop_protection(
+    {"name": "RiseWeak", "pos": "WR",
+     "lines": [(12, 1.0, 1), (13, 2.0, 2), (14, 5.0, 5)],
+     "weighted_volume": 4.0})
+_flat_strong = wb.annotate_drop_protection(
+    {"name": "FlatStrong", "pos": "WR",
+     "lines": [(12, 9.0, 9), (13, 9.0, 9), (14, 9.0, 9)],
+     "weighted_volume": 16.0})
+check("wire: weak rising still droppable over strong flat (door open)",
+      wb.pick_drop([_rise_weak, _flat_strong], "WR")["name"]
+      == "RiseWeak")
 _rb_flat = wb.annotate_drop_protection(
     {"name": "RBflat", "pos": "RB",
      "lines": [(12, 5.0, 4), (13, 5.0, 4), (14, 5.0, 4)],
      "weighted_volume": wb.weighted_volume([4, 4, 4])})
-check("wire: unprotected other-pos beats protected same-pos drop",
+check("wire: low-volume other-pos beats rising same-pos drop",
       wb.pick_drop([_hutch, _rb_flat], "WR")["name"] == "RBflat")
 # Trend + level, not points: equal weighted volume, falling drops first
 # even with the bigger last score.
