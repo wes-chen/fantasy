@@ -6406,6 +6406,65 @@ for _lg, _o in ((SNAPUSA, out_snap), (WW, out_ww)):
         print(f"  (creates-gap live pin {_lg}: no stash ADD/DROP — "
               f"vacuous)")
 
+# ---------------- wire_board (2026-12-13 waiver ranking) ----------------
+import wire_board as wb  # noqa: E402
+
+check("wire: volume is targets+carries",
+      wb.week_volume({"rec_tgt": 8, "rush_att": 2}, "WR") == 10)
+check("wire: QB volume is pass+rush attempts",
+      wb.week_volume({"pass_att": 30, "rush_att": 5, "rec_tgt": 9},
+                     "QB") == 35)
+check("wire: missing stat fields read 0",
+      wb.week_volume({}, "RB") == 0 and wb.week_volume(None, "TE") == 0)
+check("wire: recency weights oldest->newest",
+      abs(wb.weighted_volume([10, 10, 10]) - 22.5) < 1e-9
+      and wb.weighted_volume([0, 0, 10]) > wb.weighted_volume([10, 0, 0]))
+check("wire: short history aligns to newest weights",
+      wb.weighted_volume([10]) == 10.0)
+# Johnston lesson: TD spike on low volume must not outrank steady volume.
+_spike = {"name": "spike", "weighted_volume": wb.weighted_volume([3, 4, 6]),
+          "beneficiary": None}
+_steady = {"name": "steady",
+           "weighted_volume": wb.weighted_volume([8, 8, 8]),
+           "beneficiary": None}
+check("wire: steady volume outranks TD spike",
+      wb.rank_candidates([_spike, _steady])[0]["name"] == "steady")
+_bene = {"name": "heir", "weighted_volume": 16.0,
+         "beneficiary": "Starter [!Out]"}
+_plain = {"name": "plain", "weighted_volume": 18.0, "beneficiary": None}
+check("wire: beneficiary boost x1.25 flips close ranks",
+      wb.rank_candidates([_plain, _bene])[0]["name"] == "heir")
+_players = {
+    "1": {"full_name": "Heir", "team": "LAC", "position": "WR",
+          "search_rank": 200},
+    "2": {"full_name": "Starter", "team": "LAC", "position": "WR",
+          "search_rank": 50, "injury_status": "Out"},
+    "3": {"full_name": "OtherTeam", "team": "KC", "position": "WR",
+          "search_rank": 10, "injury_status": "Out"},
+    "4": {"full_name": "BackupHurt", "team": "LAC", "position": "WR",
+          "search_rank": 400, "injury_status": "Questionable"},
+}
+check("wire: beneficiary names injured starter ahead on same team/pos",
+      wb.beneficiary_of("1", _players) == "Starter [!Out]")
+check("wire: beneficiary ignores other teams and players behind",
+      wb.beneficiary_of("2", _players) is None)
+_bench = [{"name": "wr-low", "pos": "WR", "weighted_volume": 2.0},
+          {"name": "rb-low", "pos": "RB", "weighted_volume": 1.0},
+          {"name": "wr-high", "pos": "WR", "weighted_volume": 9.0}]
+check("wire: drop is lowest-volume bench at position",
+      wb.pick_drop(_bench, "WR")["name"] == "wr-low")
+check("wire: drop falls back to overall lowest",
+      wb.pick_drop(_bench, "TE")["name"] == "rb-low")
+check("wire: empty bench -> no drop", wb.pick_drop([], "WR") is None)
+_qb = {"name": "qb", "pos": "QB", "weighted_volume": 30.0,
+       "beneficiary": None}
+_rb = {"name": "rb", "pos": "RB", "weighted_volume": 18.0,
+       "beneficiary": None}
+check("wire: QB attempt volume scaled cross-position",
+      wb.rank_candidates([_qb, _rb])[0]["name"] == "rb")
+check("wire: LAR maps to nflverse LA", wb.NFLVERSE_TEAM["LAR"] == "LA")
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")
