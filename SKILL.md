@@ -34,13 +34,15 @@ scored game in games.csv, printed on the line): evaluating team
 x0.92, contending x1.0. Proxy only — never state official
 elimination/clinch from it. Drop protection (2026-12-14
 Hutchinson/Hurst lesson — dropped while targets climbed 3->7->10 /
-6->3->9, then 16.7/25.5): a roster player with rising last-3 volume
-(latest > prior and > first week, latest >=4 touches, jump >=2; QB
-thresholds scale) is DO-NOT-DROP — excluded from suggested drops,
-named only with a `[DO-NOT-DROP: volume rising X->Y->Z]` warning when
-no unprotected alternative exists; drop candidates rank by trend +
-level (falling/flat low volume first), never by last score; the board
-prints a DROP PROTECTION table for Wesley's whole roster. Consensus
+6->3->9, then 16.7/25.5; softened same day per Wesley: "rising
+volume raises the bar, doesn't close the door"): a roster player
+with rising last-3 volume (latest > prior and > first week, latest
+>=4 touches, jump >=2; QB thresholds scale) stays an eligible drop
+but his drop score carries a x1.5 penalty, so a comparable
+flat/falling player drops first while a clearly better add can
+still name him, flagged `[RISING VOLUME — bar raised: X->Y->Z]`;
+drop candidates rank by trend + level, never by last score; the
+board prints a DROP PROTECTION table for Wesley's whole roster. Consensus
 sentiment (2026-12-14, Wesley's call): crowd waiver sentiment
 (r/fantasyfootball + consensus columns) prints WITH the rankings as
 `[consensus: N mentions]` / `[consensus: absent]` — a tiebreaker and
