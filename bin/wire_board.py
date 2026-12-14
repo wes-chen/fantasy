@@ -13,6 +13,19 @@ Ranking rules, from the season's waiver lessons:
      jmmurillo got him because no contingency was named before inactives).
      Flagged candidates get a rank boost; the flag names the injured
      starter so the heir relationship is auditable, never assumed.
+     Freshness gate (2026-12-14, Singletary lesson): a Questionable
+     tag alone does not make a beneficiary — Sleeper leaves it on
+     starters who played a full role last week (Skattebo 12 touches
+     W14 while Singletary collapsed 10->4, yet Singletary ranked #3
+     on the x1.25 boost; Jacobs 22 touches, Watson 11, same shape).
+     The boost (and the evaluating-heir multiplier) applies only
+     when the starter is Out/Doubtful/IR, or Questionable AND did
+     not play a full role (>= BENEFICIARY_STALE_TOUCHES) in his
+     team's latest played week — a Q starter who missed that week
+     (Waller, Tremble's case) or exited early keeps the boost. A
+     stale flag prints [BENEFICIARY STALE: ... played W.. — no
+     boost] so chat can override on fresh news; it never silently
+     disappears.
   3. Playoff schedule: W15-17 opponents from nflverse games.csv via
      fi.load_playoff_opponents, each graded by DvP (rule 10).
   4. Drop cost: Wesley's lowest-volume bench player at/near the position,
@@ -91,6 +104,11 @@ HURT = tb.HURT  # Out/IR/Doubtful/Suspended: never suggest adding
 BENEFICIARY_STATUSES = ("Out", "Doubtful", "IR", "Questionable")
 VOLUME_WEIGHTS = (0.5, 0.75, 1.0)  # oldest -> newest of last 3 weeks
 BENEFICIARY_BOOST = 1.25
+# Freshness gate (rule 2): a Questionable starter who still took this
+# many touches in his team's latest played week has his role back —
+# the tag is stale and his backup gets no beneficiary boost. QB
+# attempt volume scales by POS_SCALE (threshold 12 attempts).
+BENEFICIARY_STALE_TOUCHES = 6
 # NFL motivation proxy (rule 7): thresholds on the record through the
 # last scored game in the feed. 17-game season; max wins = W + games
 # left. <=9 max wins cannot reach the usual 10-win playoff cutoff.
@@ -139,11 +157,13 @@ def weighted_volume(volumes):
     return sum(v * w for v, w in zip(vols, weights))
 
 
-def beneficiary_of(pid, players):
-    """Name of an injured same-team/same-position starter ahead of pid,
-    or None. "Ahead" = better (lower) Sleeper search_rank, or
-    depth_chart_order 1 when present. Sleeper injury_status can be
-    stale; the flag names the starter so chat verifies before acting."""
+def beneficiary_detail(pid, players):
+    """{'label', 'starter_id', 'status', 'team'} for an injured
+    same-team/same-position starter ahead of pid, or None. "Ahead" =
+    better (lower) Sleeper search_rank, or depth_chart_order 1 when
+    present. Sleeper injury_status can be stale; the flag names the
+    starter so chat verifies before acting, and beneficiary_freshness
+    gates the boost on whether he actually missed time."""
     me = players.get(str(pid)) or {}
     team, pos = me.get("team"), me.get("position")
     if not team or pos not in POSITIONS:
@@ -163,11 +183,58 @@ def beneficiary_of(pid, players):
             continue
         rank = o.get("search_rank") or 9999
         if best is None or rank < best[0]:
-            best = (rank, o)
+            best = (rank, o, oid)
     if best is None:
         return None
     o = best[1]
-    return f"{o.get('full_name')} [!{o.get('injury_status')}]"
+    return {"label": f"{o.get('full_name')} [!{o.get('injury_status')}]",
+            "starter_id": str(best[2]),
+            "status": o.get("injury_status") or "",
+            "team": o.get("team")}
+
+
+def beneficiary_of(pid, players):
+    """Label of the injured starter ahead of pid, or None (compat
+    wrapper over beneficiary_detail)."""
+    detail = beneficiary_detail(pid, players)
+    return detail["label"] if detail else None
+
+
+def beneficiary_freshness(detail, weekly_stats, pos, team_played=None):
+    """(fresh, stale_note) for a beneficiary_detail (rule 2 gate).
+
+    Out/Doubtful/IR is a declared absence: always fresh. Questionable
+    is fresh only if the starter did NOT play a full role in his
+    team's latest played week in the window: missed it entirely
+    (Waller/Tremble) or exited early (< BENEFICIARY_STALE_TOUCHES,
+    QB-scaled) keeps the boost; a full role (Skattebo 12 touches
+    W14) means the tag is stale — no boost, and stale_note names the
+    evidence so chat can override on fresh news. team_played: set of
+    weeks the starter's team actually played (a Monday-night team
+    whose latest week hasn't kicked off must not read as "starter
+    missed it" off the prior week either — the latest PLAYED week
+    decides). None = every week in weekly_stats counts as played.
+    No played week in window -> unverified, fresh (never invented)."""
+    if not detail:
+        return False, None
+    if detail.get("status") != "Questionable":
+        return True, None
+    weeks = sorted(weekly_stats or {})
+    if team_played is not None:
+        weeks = [w for w in weeks if w in team_played]
+    if not weeks:
+        return True, None
+    wk = weeks[-1]
+    stat = (weekly_stats.get(wk) or {}).get(detail["starter_id"]) or {}
+    if not stat.get("gp"):
+        return True, None
+    touches = week_volume(stat, pos)
+    threshold = BENEFICIARY_STALE_TOUCHES / POS_SCALE.get(pos, 1.0)
+    if touches < threshold:
+        return True, None
+    note = (f"{detail['label']} played W{wk} ({touches:g} tch) "
+            f"— no boost")
+    return False, note
 
 
 def motivation_of(record, beneficiary):
@@ -572,6 +639,17 @@ def main():
     feed_ids = set()
     for wk in weeks:
         feed_ids.update(str(p) for p in weekly_stats[wk])
+    # Weeks each team actually played in the window (any gp player):
+    # the beneficiary freshness gate reads the starter's latest
+    # PLAYED week, so a Monday-night team not yet kicked off never
+    # reads as its starter having missed the current week.
+    team_played = {}
+    for wk in weeks:
+        for pid, s in weekly_stats[wk].items():
+            if (s or {}).get("gp"):
+                team = (players.get(str(pid)) or {}).get("team")
+                if team:
+                    team_played.setdefault(team, set()).add(wk)
 
     candidates = []
     for pid in feed_ids:
@@ -587,11 +665,19 @@ def main():
         wv = weighted_volume([vol for _, _, vol in lines])
         if wv <= 0:
             continue
+        # Freshness gate (rule 2): a stale Questionable flag earns
+        # no boost and no evaluating-heir multiplier; the note
+        # prints instead so the demotion is auditable.
+        detail = beneficiary_detail(pid, players)
+        fresh, stale_note = beneficiary_freshness(
+            detail, weekly_stats, pos,
+            team_played=team_played.get(p.get("team"), set()))
         candidates.append({
             "pid": pid, "name": p.get("full_name") or pid, "pos": pos,
             "team": p.get("team"), "lines": lines,
             "weighted_volume": wv,
-            "beneficiary": beneficiary_of(pid, players),
+            "beneficiary": detail["label"] if fresh else None,
+            "beneficiary_stale": stale_note,
             "injury": p.get("injury_status") or "",
         })
     # NFL motivation + DvP need the games feed; load it before
@@ -711,7 +797,9 @@ def main():
 
     print(f"=== WIRE BOARD — {league.get('name')} (NFL Week {nfl_week}) ===")
     print("Ranked by recency-weighted volume (targets+carries, QB "
-          "pass+rush att), beneficiary x1.25, NFL-motivation proxy "
+          "pass+rush att), beneficiary x1.25 (freshness-gated: a "
+          "Questionable starter who played a full role last week "
+          "earns his backup no boost), NFL-motivation proxy "
           "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92), "
           "DvP matchup tiebreaker (W15 opponent points allowed to "
           "position, last 6 weeks recency-weighted; #1/32 = most "
@@ -739,7 +827,9 @@ def main():
                 run_minute=run_minute)
             tag = f"[CLAIM — {eta}; burns #{priority}]"
         bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
-                if c["beneficiary"] else "")
+                if c["beneficiary"] else
+                f" [BENEFICIARY STALE: {c['beneficiary_stale']}]"
+                if c.get("beneficiary_stale") else "")
         motiv = ""
         if c.get("motivation") and c["motivation"] != "contending":
             w, l, t = c["team_record"]
