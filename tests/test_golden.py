@@ -6792,6 +6792,70 @@ check("wire: DvP missing schedule -> no grade, x1.0, no crash",
                           None, None)[0]["dvp_mult"] == 1.0)
 
 
+# Efficiency gap (rule 11, 2026-12-14 Sutton backtest): volume
+# without production persists (9.6/8.0 next-3wk ppg vs 10.7/10.1
+# normal); spikes hold (no bonus); rising snaps exempt (Allen).
+_sutton = wb.efficiency_detail(
+    "WR", [(12, 1.4, 8), (13, 0.0, 0), (14, 5.5, 6)], [50, 39, 46])
+check("wire: Sutton-like low eff, flat snaps -> gap + discount",
+      _sutton["state"] == "gap"
+      and abs(_sutton["pts_per_touch"] - 6.9 / 14) < 1e-9
+      and 0.92 <= _sutton["mult"] < 0.97)
+_allen = wb.efficiency_detail(
+    "RB", [(12, 0.0, 0), (13, 3.1, 5), (14, 7.5, 17)], [14, 32])
+check("wire: Allen-like low eff, snaps rising -> exempt, x1.0",
+      _allen["state"] == "exempt" and _allen["mult"] == 1.0
+      and _allen["pts_per_touch"] < wb.EFF_GAP_THRESHOLD)
+_bell = wb.efficiency_detail(
+    "WR", [(12, 5.4, 5), (13, 9.9, 5), (14, 6.1, 9)], [52, 37, 66])
+check("wire: Bell-like normal efficiency untouched",
+      _bell["state"] == "ok" and _bell["mult"] == 1.0)
+_tremble = wb.efficiency_detail(
+    "TE", [(12, 1.5, 2), (13, 8.0, 5), (14, 25.7, 7)], [49, 45, 69])
+check("wire: Tremble-like efficiency spike -> no bonus, no penalty",
+      _tremble["state"] == "ok" and _tremble["mult"] == 1.0
+      and _tremble["pts_per_touch"] > 1.8)
+_small = wb.efficiency_detail("WR", [(14, 0.0, 5)], [40])
+check("wire: small-touch sample -> no efficiency verdict",
+      _small["state"] == "small" and _small["mult"] == 1.0)
+_qb_eff = wb.efficiency_detail(
+    "QB", [(12, 5.0, 30), (13, 6.0, 30), (14, 4.0, 30)], [60, 60, 60])
+check("wire: QB excluded from efficiency gap (different scale)",
+      _qb_eff["state"] == "qb" and _qb_eff["mult"] == 1.0
+      and _qb_eff["pts_per_touch"] is None)
+check("wire: efficiency discount floored at x0.92",
+      wb.efficiency_detail("RB", [(14, 0.0, 20)], [30])["mult"]
+      == 1.0 - wb.EFF_MAX_DISCOUNT)
+# Annotation + ranking: discount breaks close ranks, never reorders
+# across a large volume gap; formatting names the verdict.
+_eff_cand = [
+    {"name": "gap", "pos": "WR", "weighted_volume": 10.0,
+     "beneficiary": None,
+     "lines": [(12, 1.4, 8), (13, 0.0, 0), (14, 5.5, 6)],
+     "snaps": [50, 39, 46]},
+    {"name": "clean", "pos": "WR", "weighted_volume": 9.8,
+     "beneficiary": None,
+     "lines": [(12, 5.4, 5), (13, 9.9, 5), (14, 6.1, 9)],
+     "snaps": [52, 37, 66]}]
+wb.annotate_efficiency(_eff_cand)
+check("wire: efficiency gap breaks close ranks",
+      wb.rank_candidates(_eff_cand)[0]["name"] == "clean")
+check("wire: efficiency formatting flags gap, annotates clean",
+      "EFFICIENCY GAP: 0.49 pts/tch" in wb.fmt_efficiency(_eff_cand[0])
+      and wb.fmt_efficiency(_eff_cand[1]).strip().startswith("[1."))
+_eff_volume = wb.rank_candidates([
+    {"name": "volume", "pos": "WR", "weighted_volume": 14.0,
+     "beneficiary": None, "eff_mult": 0.92},
+    {"name": "clean", "pos": "WR", "weighted_volume": 10.0,
+     "beneficiary": None, "eff_mult": 1.0}])
+check("wire: efficiency discount never reorders across volume gap",
+      _eff_volume[0]["name"] == "volume")
+check("wire: efficiency missing data degrades to x1.0, no crash",
+      wb.annotate_efficiency(
+          [{"name": "X", "pos": "WR"}])[0]["eff_mult"] == 1.0
+      and wb.fmt_efficiency({"name": "X"}) == "")
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")
