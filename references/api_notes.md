@@ -1130,3 +1130,31 @@ biconditional per league reusing the top-FA CLAIM recompute —
 every WIRE entry carries `[CLAIM — ...; burns #N]` iff the
 drop-clock + game-lock recompute says claim, else `[FA NOW ...]`,
 split on the Dec 1 rising-role entry splitter.
+
+## Wire-board beneficiary freshness gate (2026-12-14)
+
+Sleeper `injury_status` Questionable is sticky: it stays on starters
+who already played a full role. Live Dec 14 wire board ranked Devin
+Singletary #3 on the x1.25 beneficiary boost for Cam Skattebo
+[!Questionable] — but Skattebo played W14 (12 touches) while
+Singletary collapsed 10->4; Wesley had already withdrawn the
+Singletary case by hand the night before. Same shape on the same
+board: Chris Brooks boosted for Josh Jacobs [!Questionable] (22
+touches W14), Savion Williams for Christian Watson [!Questionable]
+(11), Jerry Jeudy for KC Concepcion Jr. [!Questionable] (10).
+
+Fix in `bin/wire_board.py`: `beneficiary_detail()` returns the
+starter id/status/team; `beneficiary_freshness()` gates the boost.
+Out/Doubtful/IR is a declared absence, always fresh. Questionable
+is fresh only when the starter did not play a full role
+(>= 6 touches, QB-scaled to 12 attempts) in his team's latest
+PLAYED week in the 3-week stats window (team-played derived from
+any gp player that week, so a Monday-night team not yet kicked off
+reads its prior week, never a phantom miss). Q-but-missed
+(Waller/Tremble) and Q-but-exited-early keep the boost. Stale flags
+lose the x1.25 and the evaluating-heir multiplier and print
+`[BENEFICIARY STALE: <starter> played W.. (N tch) — no boost]` so
+the demotion is auditable and chat can override on fresh news.
+
+Golden tests: Singletary/Waller/early-exit/IR/MNF-unplayed/QB-scale
+fixtures for `beneficiary_freshness` + detail-shape pin.
