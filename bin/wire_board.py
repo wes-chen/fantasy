@@ -14,8 +14,7 @@ Ranking rules, from the season's waiver lessons:
      Flagged candidates get a rank boost; the flag names the injured
      starter so the heir relationship is auditable, never assumed.
   3. Playoff schedule: W15-17 opponents from nflverse games.csv via
-     fi.load_playoff_opponents — opponent names only, no invented
-     matchup grades (G5 owns SOS weighting on the trade board).
+     fi.load_playoff_opponents, each graded by DvP (rule 10).
   4. Drop cost: Wesley's lowest-volume bench player at/near the position,
      with his last-3 lines (Peterson/Bane lesson: price the drop side).
   5. Acquisition timing: [FA NOW] vs [CLAIM — clears ..., burns #N]
@@ -58,6 +57,20 @@ Ranking rules, from the season's waiver lessons:
      consensus names missing from the engine top-10, both carry a
      DISAGREE flag. Ranking math is untouched; missing file = the
      board exactly as before.
+ 10. Defense-vs-position (DvP) matchup grade (2026-12-14, Wesley:
+     "analyze who is getting the most fantasy points against a
+     specific team — the same strategy for streaming"). Each
+     candidate's W15-17 opponents print with their DvP rank for his
+     position (#1/32 = most PPR points allowed to the position =
+     best matchup; Helm vs IND / Tremble vs CIN was the live
+     question). Computed from Sleeper weekly pts_ppr mapped to the
+     defense faced via the nflverse schedule, last 6 stat weeks,
+     recency-weighted (0.5 oldest -> 1.0 newest), points allowed
+     per game. Tiebreaker only: the W15 rank scales score by
+     dvp_multiplier, bounded +-5% (rank 1 x1.05, rank 32 x0.95) —
+     volume trend stays primary and DvP alone never reorders
+     across a >~10% volume gap. Missing schedule/stats degrade to
+     no grade, x1.0, never an invented rank.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -97,6 +110,11 @@ DEFAULT_CONSENSUS = os.path.expanduser(
     "hidden_files/consensus.json")
 CONSENSUS_ENGINE_TOP = 5   # engine top-N absent from crowd = DISAGREE
 CONSENSUS_CROWD_TOP = 10   # crowd name outside engine top-N = DISAGREE
+# Defense-vs-position (rule 10): last 6 stat weeks, recency-weighted
+# oldest -> newest; W15 rank adjusts score by at most +-5%.
+DVP_WEEKS = 6
+DVP_WEIGHTS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+DVP_MAX_ADJ = 0.05
 
 
 def get(url):
@@ -204,17 +222,139 @@ def load_team_records(games_gz, season="2026"):
     return records
 
 
+def compute_dvp(weekly_stats, players, opp_map):
+    """Defense-vs-position points allowed per game, rule 10.
+
+    weekly_stats: {week: {pid: Sleeper stat dict}}; players: Sleeper
+    players DB; opp_map: {(team, week): opponent} in nflverse abbrevs
+    (player teams mapped via NFLVERSE_TEAM). For each of the last
+    DVP_WEEKS weeks present, every gp player's pts_ppr is credited to
+    the defense his team faced that week; the total is recency-
+    weighted (DVP_WEIGHTS oldest -> newest) over weighted games.
+    A defense-week counts as a game only when the opponent team has
+    a gp player in that week's feed — a Monday-night defense whose
+    game hasn't kicked off, or a bye, never dilutes the average with
+    a phantom zero. Player team/position come from the current
+    players DB (a mid-window trade credits his old points to his new
+    team's schedule — acceptable noise at tiebreaker weight).
+    Returns {(defense, pos): allowed_per_game}; empty inputs -> {}.
+    """
+    weeks = sorted(weekly_stats or {})[-DVP_WEEKS:]
+    weights = DVP_WEIGHTS[-len(weeks):] if weeks else ()
+    allowed, games = {}, {}
+    for wk, weight in zip(weeks, weights):
+        stats = weekly_stats.get(wk) or {}
+        # Teams that actually played (have a gp player) this week.
+        played = set()
+        for pid, s in stats.items():
+            if not (s or {}).get("gp"):
+                continue
+            team = (players.get(str(pid)) or {}).get("team")
+            if team:
+                played.add(NFLVERSE_TEAM.get(team, team))
+        for (team, w), opp in (opp_map or {}).items():
+            if w != wk or team not in played:
+                continue
+            for pos in POSITIONS:
+                games[(opp, pos)] = games.get((opp, pos), 0.0) + weight
+        for pid, s in stats.items():
+            s = s or {}
+            if not s.get("gp"):
+                continue
+            p = players.get(str(pid)) or {}
+            pos, team = p.get("position"), p.get("team")
+            if pos not in POSITIONS or not team:
+                continue
+            defense = (opp_map or {}).get(
+                (NFLVERSE_TEAM.get(team, team), wk))
+            if not defense:
+                continue
+            key = (defense, pos)
+            allowed[key] = (allowed.get(key, 0.0)
+                            + weight * (s.get("pts_ppr") or 0))
+    return {k: allowed.get(k, 0.0) / g
+            for k, g in games.items() if g > 0}
+
+
+def dvp_ranks(allowed):
+    """{(defense, pos): (rank, n)} from compute_dvp output. Rank 1 =
+    most points allowed to the position = best matchup (streaming
+    convention). Ties break by defense abbrev for determinism."""
+    by_pos = {}
+    for (defense, pos), v in (allowed or {}).items():
+        by_pos.setdefault(pos, []).append((v, defense))
+    out = {}
+    for pos, lst in by_pos.items():
+        ordered = sorted(lst, key=lambda x: (-x[0], x[1]))
+        for i, (_, defense) in enumerate(ordered, 1):
+            out[(defense, pos)] = (i, len(ordered))
+    return out
+
+
+def dvp_multiplier(rank, n):
+    """Tiebreaker adjustment from a DvP rank: linear in rank,
+    bounded +-DVP_MAX_ADJ (rank 1 of 32 -> x1.05, rank 32 -> x0.95,
+    middle -> ~x1.0). Missing/degenerate rank -> x1.0. Two
+    candidates can swap on DvP alone only inside a ~10% score gap,
+    so volume trend stays primary (rule 10)."""
+    if not rank or not n or n < 2:
+        return 1.0
+    frac = (n + 1 - 2 * rank) / (n - 1)  # +1 best, -1 worst
+    return 1.0 + DVP_MAX_ADJ * max(-1.0, min(1.0, frac))
+
+
+def annotate_dvp(candidates, playoff_opps, ranks):
+    """Attach dvp_mult + dvp_grades to candidates in place.
+    playoff_opps: {team: [(week, opp_or_None)]} (nflverse abbrevs);
+    ranks: dvp_ranks output. dvp_grades = [(week, opp, rank, n)]
+    with rank/n None when ungraded (bye or missing data). The
+    multiplier keys off the FIRST listed week (W15, the streaming
+    week); no grade there -> x1.0, never invented."""
+    for c in candidates:
+        team = NFLVERSE_TEAM.get(c.get("team"), c.get("team"))
+        grades = []
+        for wk, opp in sorted((playoff_opps or {}).get(team) or []):
+            rank, n = (ranks or {}).get((opp, c.get("pos")),
+                                        (None, None)) if opp \
+                else (None, None)
+            grades.append((wk, opp, rank, n))
+        c["dvp_grades"] = grades
+        c["dvp_mult"] = (dvp_multiplier(grades[0][2], grades[0][3])
+                         if grades else 1.0)
+    return candidates
+
+
+def fmt_dvp_sched(c):
+    """' W15-17: W15 vs IND (TE DvP #28/32), ...' from dvp_grades.
+    Bye prints BYE; ungraded opponent prints bare; no grades -> ''."""
+    grades = c.get("dvp_grades") or []
+    if not grades:
+        return ""
+    parts = []
+    for wk, opp, rank, n in grades:
+        if not opp:
+            parts.append(f"W{wk} BYE")
+        elif rank:
+            parts.append(f"W{wk} vs {opp} ({c.get('pos')} DvP "
+                         f"#{rank}/{n})")
+        else:
+            parts.append(f"W{wk} vs {opp}")
+    return " W15-17: " + ", ".join(parts)
+
+
 def rank_candidates(candidates):
     """candidates: dicts with weighted_volume + beneficiary (name/None).
     Score = weighted volume, xBENEFICIARY_BOOST when flagged, x the
-    NFL-motivation multiplier when present. Points never enter the
+    NFL-motivation multiplier when present, x the DvP tiebreaker
+    multiplier (rule 10, +-5%) when present. Points never enter the
     score. Returns sorted desc with 'score' attached."""
     for c in candidates:
         c["score"] = (c["weighted_volume"]
                       * POS_SCALE.get(c.get("pos"), 1.0)
                       * (BENEFICIARY_BOOST if c.get("beneficiary")
                          else 1.0)
-                      * c.get("motivation_mult", 1.0))
+                      * c.get("motivation_mult", 1.0)
+                      * c.get("dvp_mult", 1.0))
     return sorted(candidates, key=lambda c: -c["score"])
 
 
@@ -454,14 +594,43 @@ def main():
             "beneficiary": beneficiary_of(pid, players),
             "injury": p.get("injury_status") or "",
         })
-    # NFL motivation needs the games feed; load it before ranking.
-    # Degrade to no flag on any failure — never an invented record.
-    team_records = {}
+    # NFL motivation + DvP need the games feed; load it before
+    # ranking. Degrade to no flag/grade on any failure — never an
+    # invented record or rank.
+    team_records, playoff_opps, dvp = {}, {}, {}
     try:
         games = fi.nflverse_paths(keys=["games"])["games"]
         team_records = load_team_records(games)
     except Exception:
         games = None
+    if games is not None:
+        try:
+            playoff_opps, _missing = fi.load_playoff_opponents(
+                games, [15, 16, 17])
+        except Exception:
+            playoff_opps = {}
+        # DvP (rule 10): last 6 stat weeks; reuse the 3 already
+        # fetched, pull the 3 before them.
+        dvp_weeks = [w for w in range(max(1, nfl_week - DVP_WEEKS + 1),
+                                      nfl_week + 1)]
+        dvp_stats = {}
+        for wk in dvp_weeks:
+            if wk in weekly_stats:
+                dvp_stats[wk] = weekly_stats[wk]
+                continue
+            try:
+                dvp_stats[wk] = get(
+                    f"{SLEEPER}/stats/nfl/regular/2026/{wk}") or {}
+            except Exception:
+                dvp_stats[wk] = {}
+        try:
+            sched, _m = fi.load_playoff_opponents(games, dvp_weeks)
+            opp_map = {(team, wk): opp
+                       for team, lst in sched.items()
+                       for wk, opp in lst if opp}
+            dvp = dvp_ranks(compute_dvp(dvp_stats, players, opp_map))
+        except Exception:
+            dvp = {}
     for c in candidates:
         record = team_records.get(
             NFLVERSE_TEAM.get(c["team"], c["team"]))
@@ -469,6 +638,7 @@ def main():
         c["motivation"] = flag
         c["motivation_mult"] = mult
         c["team_record"] = record
+    annotate_dvp(candidates, playoff_opps, dvp)
     ranked = rank_candidates(candidates)
     # Rule 9: annotate AFTER ranking — sentiment never reorders.
     consensus = load_consensus(a.consensus)
@@ -525,13 +695,11 @@ def main():
                 for pid in (t.get("drops") or {}):
                     if c > recent_drops.get(str(pid), 0):
                         recent_drops[str(pid)] = c
-    kickoffs, playoff_opps = {}, {}
+    kickoffs = {}
     try:
         if games is None:
             games = fi.nflverse_paths(keys=["games"])["games"]
         kickoffs = fi.load_game_kickoffs(games, week=nfl_week)
-        playoff_opps, _missing = fi.load_playoff_opponents(
-            games, [15, 16, 17])
     except Exception:
         pass  # degrade: drop-clock only, no invented schedule
     settings = league.get("settings") or {}
@@ -544,7 +712,10 @@ def main():
     print(f"=== WIRE BOARD — {league.get('name')} (NFL Week {nfl_week}) ===")
     print("Ranked by recency-weighted volume (targets+carries, QB "
           "pass+rush att), beneficiary x1.25, NFL-motivation proxy "
-          "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92). "
+          "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92), "
+          "DvP matchup tiebreaker (W15 opponent points allowed to "
+          "position, last 6 weeks recency-weighted; #1/32 = most "
+          "allowed = best matchup, x1.05..x0.95). "
           "Points shown, never rank.")
     print(f"Full-feed check: {len(feed_ids)} players in W{weeks[0]}-"
           f"W{weeks[-1]} stats feed, {len(ranked)} free agents with "
@@ -576,11 +747,7 @@ def main():
                      + (f"-{t}" if t else "")
                      + f" {c['motivation']} x{c['motivation_mult']:.2f}]")
         inj = f" [!{c['injury']}]" if c["injury"] else ""
-        opps = playoff_opps.get(
-            NFLVERSE_TEAM.get(c["team"], c["team"])) or []
-        sched = (" W15-17: " + ", ".join(
-            f"W{wk} {opp or 'BYE'}" for wk, opp in sorted(opps))
-            if opps else "")
+        sched = fmt_dvp_sched(c)
         drop = pick_drop(bench, c["pos"])
         if drop:
             # Dak-on-bye case: lowest-volume bench QB was still worth
