@@ -6519,7 +6519,7 @@ check("wire: Q QB freshness threshold scales with attempts",
       and not wb.beneficiary_freshness(
           _qb_detail, {14: {"9": {"gp": 1, "pass_att": 30}}}, "QB",
           team_played={14})[0])
-_bench = [{"name": "wr-low", "pos": "WR", "weighted_volume": 2.0},
+_bench = [{"name": "wr-low", "pos": "WR", "weighted_volume": 1.4},
           {"name": "rb-low", "pos": "RB", "weighted_volume": 1.0},
           {"name": "wr-high", "pos": "WR", "weighted_volume": 9.0}]
 check("wire: drop is lowest-volume bench at position",
@@ -6527,6 +6527,33 @@ check("wire: drop is lowest-volume bench at position",
 check("wire: drop falls back to overall lowest",
       wb.pick_drop(_bench, "TE")["name"] == "rb-low")
 check("wire: empty bench -> no drop", wb.pick_drop([], "WR") is None)
+# Same-position preference is bounded at a 1.5x volume premium
+# (2026-12-15 Dak-on-bye case): the old x0.45 discount named Dak
+# Prescott (bench only for his W14 bye; QB wvol 36 -> drop score 18
+# after POS_SCALE) as the DROP for a Mariota add over a cheaper
+# cross-position drop. Shape yields past the bound; inside it, the
+# same-pos player still drops first.
+_dak = {"name": "Dak Prescott", "pos": "QB", "weighted_volume": 36.0,
+        "trend": "flat"}
+_harris = {"name": "Tre Harris", "pos": "WR", "weighted_volume": 10.0,
+           "trend": "flat"}
+check("wire: same-pos shape yields when drop score dwarfs cross-pos",
+      wb.pick_drop([_dak, _harris], "QB")["name"] == "Tre Harris"
+      and wb.SAME_POS_DISCOUNT == 2 / 3)
+check("wire: same-pos still preferred inside the 1.5x bound",
+      wb.pick_drop([{"name": "qb-cheap", "pos": "QB",
+                     "weighted_volume": 24.0, "trend": "flat"},
+                    _harris], "QB")["name"] == "qb-cheap")
+# Rising bar x1.5 exactly cancels the x2/3 shape discount: a rising
+# same-pos player drops only on raw volume, never on shape alone.
+_rise_same = {"name": "RiseSame", "pos": "WR",
+              "weighted_volume": 6.0, "trend": "rising",
+              "protected": True}
+_flat_cross = {"name": "FlatCross", "pos": "RB",
+               "weighted_volume": 5.5, "trend": "flat"}
+check("wire: rising bar cancels same-pos shape preference",
+      wb.pick_drop([_rise_same, _flat_cross], "WR")["name"]
+      == "FlatCross")
 _qb = {"name": "qb", "pos": "QB", "weighted_volume": 30.0,
        "beneficiary": None}
 _rb = {"name": "rb", "pos": "RB", "weighted_volume": 18.0,
