@@ -30,6 +30,10 @@ Ranking rules, from the season's waiver lessons:
      fi.load_playoff_opponents, each graded by DvP (rule 10).
   4. Drop cost: Wesley's lowest-volume bench player at/near the position,
      with his last-3 lines (Peterson/Bane lesson: price the drop side).
+     Same-position preference is bounded (x2/3 discount = at most a
+     1.5x volume premium for roster shape, 2026-12-15 Dak-on-bye
+     case): a same-pos bench player whose drop score dwarfs the best
+     cross-position drop is never named just to preserve shape.
   5. Acquisition timing: [FA NOW] vs [CLAIM — clears ..., burns #N]
      reusing trade_board.acquisition_path/claim_eta (drop clock + game
      lock, ADV-FF-18/20) and reset_waiver_priority — the same tags the
@@ -611,11 +615,16 @@ RISING_MIN_JUMP = 2
 # bench's lowest remains the suggested drop.
 TREND_MULT = {"falling": 0.7, "flat": 1.0, "rising": 1.5}
 # Same-position preference in pick_drop: dropping the add's position
-# keeps roster shape, so same-pos scores discount x0.45 — strong
-# enough that a 2.0-volume same-pos bench drops before a 1.0-volume
-# other-pos one, weak enough that a rising same-pos player (x1.5 bar
-# on real volume) still loses to a low-volume other-pos bench.
-SAME_POS_DISCOUNT = 0.45
+# keeps roster shape, so same-pos scores discount x2/3 — roster shape
+# is worth at most a 1.5x volume premium, never more (2026-12-15,
+# Dak-on-bye case: the old x0.45 discount, a 2.2x premium, named Dak
+# Prescott — bench only because of his W14 bye lineup — as the DROP
+# for a Mariota QB add over a far cheaper cross-position drop; shape
+# must yield when the same-pos drop score dwarfs the cross-pos one).
+# The bound also makes the rising-volume bar exact: a rising same-pos
+# player nets x1.5 * x2/3 = x1.0, so shape preference never cancels
+# drop protection — he drops only on raw volume.
+SAME_POS_DISCOUNT = 2 / 3
 
 
 def volume_trend(volumes, pos=None):
