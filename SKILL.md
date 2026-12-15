@@ -38,7 +38,11 @@ exempt (Allen 0.48 but snaps 14->32, role expanding — printed
 pts/touch annotates every non-QB line; volume stays primary);
 lowest-volume
 bench drop with last-3 lines and a
-DROP-COSTS-MORE flag; [FA NOW]/[CLAIM] tags reuse trade_board's
+DROP-COSTS-MORE flag (same-position preference bounded at a 1.5x
+volume premium, 2026-12-15 Dak-on-bye case — roster shape never
+names a same-pos drop whose score dwarfs the best cross-position
+drop, and the rising x1.5 bar exactly cancels the shape discount);
+[FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
 NFL-motivation proxy (2026-12-13 tanking rule, record through last
 scored game in games.csv, printed on the line): evaluating team
