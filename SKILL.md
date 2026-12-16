@@ -42,6 +42,15 @@ DROP-COSTS-MORE flag (same-position preference bounded at a 1.5x
 volume premium, 2026-12-15 Dak-on-bye case — roster shape never
 names a same-pos drop whose score dwarfs the best cross-position
 drop, and the rising x1.5 bar exactly cancels the shape discount);
+insurance cover is never the drop (2026-12-16 Pacheco/Gibbs lesson —
+a bench player who is the fresh beneficiary of an injured starter
+on Wesley's own roster and absorbed the role, latest played volume
+>=4 touches QB-scaled, leaves the drop pool while any other bench
+player exists, flagged `[INSURANCE — cover for ...]` in the
+DROP PROTECTION table; as the whole bench he is named with the flag;
+stale-Q starter, cold backup, or hurt backup earns no insurance —
+Pacheco was the named DROP for the #1 add Dec 15-16 while Gibbs was
+Out, trend flat off one played week so rising protection missed it);
 [FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
 NFL-motivation proxy (2026-12-13 tanking rule, record through last
