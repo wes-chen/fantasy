@@ -6652,6 +6652,58 @@ _rb_flat = wb.annotate_drop_protection(
      "weighted_volume": wb.weighted_volume([4, 4, 4])})
 check("wire: low-volume other-pos beats rising same-pos drop",
       wb.pick_drop([_hutch, _rb_flat], "WR")["name"] == "RBflat")
+# Insurance exception (2026-12-16 Pacheco/Gibbs lesson): bench cover
+# for Wesley's OWN injured starter, having absorbed the role, leaves
+# the drop pool — Dec 15-16 Pacheco (16 tch W14, trend flat off one
+# played week) was the named DROP for the #1 add while Gibbs was Out.
+_ins_players = {
+    "10": {"full_name": "Isiah Pacheco", "team": "DET",
+           "position": "RB", "search_rank": 151},
+    "11": {"full_name": "Jahmyr Gibbs", "team": "DET",
+           "position": "RB", "search_rank": 1,
+           "injury_status": "Out"},
+}
+_pacheco = wb.annotate_drop_protection(
+    {"pid": "10", "name": "Isiah Pacheco", "pos": "RB",
+     "team": "DET", "lines": [(14, 8.7, 16)],
+     "played_volumes": [16],
+     "weighted_volume": wb.weighted_volume([0, 16, 0])})
+check("wire: insurance labels cover for my injured starter",
+      wb.insurance_label(_pacheco, _ins_players, {"10", "11"},
+                         {14: {}}, team_played={14})
+      == "Jahmyr Gibbs [!Out]")
+check("wire: no insurance when the injured starter is not mine",
+      wb.insurance_label(_pacheco, _ins_players, {"10"},
+                         {14: {}}, team_played={14}) is None)
+_q_ins_players = {k: dict(v) for k, v in _ins_players.items()}
+_q_ins_players["11"]["injury_status"] = "Questionable"
+check("wire: stale Q starter (full role played) earns no insurance",
+      wb.insurance_label(
+          _pacheco, _q_ins_players, {"10", "11"},
+          {14: {"11": {"gp": 1, "rush_att": 20, "rec_tgt": 2}}},
+          team_played={14}) is None
+      and wb.insurance_label(
+          _pacheco, _q_ins_players, {"10", "11"},
+          {14: {"11": {"gp": None}}}, team_played={14})
+      == "Jahmyr Gibbs [!Questionable]")
+_cold_backup = wb.annotate_drop_protection(
+    {"pid": "10", "name": "ColdBackup", "pos": "RB", "team": "DET",
+     "lines": [(14, 0.5, 2)], "played_volumes": [2],
+     "weighted_volume": 1.5})
+check("wire: backup who did not absorb touches earns no insurance",
+      wb.insurance_label(_cold_backup, _ins_players, {"10", "11"},
+                         {14: {}}, team_played={14}) is None
+      and wb.INSURANCE_MIN_LATEST == 4)
+_hurt_backup = dict(_pacheco, injury="Out")
+check("wire: hurt backup covers nothing, no insurance",
+      wb.insurance_label(_hurt_backup, _ins_players, {"10", "11"},
+                         {14: {}}, team_played={14}) is None)
+_pacheco["insurance"] = "Jahmyr Gibbs [!Out]"
+check("wire: insurance cover leaves drop pool while bench remains",
+      wb.pick_drop([_pacheco, _rb_flat], "RB")["name"] == "RBflat")
+check("wire: insurance still named as the whole bench (flagged)",
+      wb.pick_drop([_pacheco], "RB")["name"] == "Isiah Pacheco"
+      and wb.pick_drop([_pacheco], "RB")["insurance"])
 # Trend + level, not points: equal weighted volume, falling drops first
 # even with the bigger last score.
 _fall_pts = wb.annotate_drop_protection(
