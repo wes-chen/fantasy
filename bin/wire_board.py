@@ -67,6 +67,21 @@ Ranking rules, from the season's waiver lessons:
      clearly better add (or a much weaker rising player) can still
      name him, flagged [RISING VOLUME — bar raised]. Drop candidates
      rank by trend + level, never by points.
+     Insurance exception (2026-12-16, Pacheco/Gibbs lesson): a bench
+     player who is the fresh beneficiary (rule 2 gate) of an injured
+     starter ON WESLEY'S OWN roster, and who actually absorbed the
+     role (latest played volume >= 4 touches, QB-scaled), is cover
+     for a live contingency — dropping him strands the starter slot
+     if the starter sits, and the opponent can claim the heir (the
+     Dec 13 Johnston shape, self-inflicted). He leaves the drop pool
+     entirely while any other bench player exists (mirror of
+     trade_board's G8 handcuff protection); if he is the whole bench
+     he is still named, flagged [INSURANCE]. Dec 15-16 live case:
+     Pacheco (16 touches W14) was the named DROP for the #1 add
+     while Gibbs was Out — trend read flat off one played week, so
+     rule 8 never saw the contingency. A backup who did not absorb
+     touches, a stale Questionable starter, or a hurt backup earns
+     no insurance.
   9. Consensus sentiment (2026-12-14, Wesley's call): crowd waiver
      sentiment (r/fantasyfootball threads + consensus columns) prints
      WITH the rankings as a tiebreaker and disagreement flag, NEVER
@@ -625,6 +640,10 @@ TREND_MULT = {"falling": 0.7, "flat": 1.0, "rising": 1.5}
 # player nets x1.5 * x2/3 = x1.0, so shape preference never cancels
 # drop protection — he drops only on raw volume.
 SAME_POS_DISCOUNT = 2 / 3
+# Insurance (rule 8 exception): the backup must have actually taken
+# the role in his latest played week — same real-role floor as the
+# rising bar, QB attempt volume scaled by POS_SCALE.
+INSURANCE_MIN_LATEST = 4
 
 
 def volume_trend(volumes, pos=None):
@@ -669,6 +688,35 @@ def annotate_drop_protection(entry):
     return entry
 
 
+def insurance_label(entry, players, my_ids, weekly_stats,
+                    team_played=None):
+    """Label of Wesley's own injured starter this bench entry covers,
+    or None (rule 8 insurance exception). All four must hold: the
+    fresh beneficiary (rule 2 freshness gate) of an injured starter
+    ahead of him; that starter is on Wesley's roster (my_ids); the
+    backup absorbed a real role in his latest played week
+    (>= INSURANCE_MIN_LATEST touches, QB-scaled); the backup himself
+    is not hurt (a hurt cover covers nothing). Entry needs pid/pos/
+    volumes (annotate_drop_protection output); injury optional."""
+    if (entry.get("injury") or "") in HURT:
+        return None
+    detail = beneficiary_detail(entry.get("pid"), players)
+    if not detail or detail["starter_id"] not in my_ids:
+        return None
+    fresh, _note = beneficiary_freshness(
+        detail, weekly_stats, entry.get("pos"),
+        team_played=team_played)
+    if not fresh:
+        return None
+    volumes = entry.get("volumes") or []
+    latest = volumes[-1] if volumes else 0
+    threshold = (INSURANCE_MIN_LATEST
+                 / POS_SCALE.get(entry.get("pos"), 1.0))
+    if latest < threshold:
+        return None
+    return detail["label"]
+
+
 def _drop_score(b):
     """Trend+level drop ranking, lowest drops first. Entries without
     trend annotation (legacy/test dicts) read flat/unprotected."""
@@ -685,10 +733,14 @@ def pick_drop(bench, pos):
     with a clearly weaker role is still named — the caller flags him
     [RISING VOLUME — bar raised] off b['protected'].
     bench: dicts with pos + weighted_volume (+ trend/protected when
-    annotated). None when bench empty."""
+    annotated). Insurance cover for Wesley's own injured starter
+    (b['insurance'], rule 8 exception) leaves the pool while any
+    other bench player exists; as the whole bench he is still named
+    and the caller flags him. None when bench empty."""
     if not bench:
         return None
-    return min(bench, key=lambda b: _drop_score(b)
+    pool = [b for b in bench if not b.get("insurance")] or bench
+    return min(pool, key=lambda b: _drop_score(b)
                * (SAME_POS_DISCOUNT if b["pos"] == pos else 1.0))
 
 
@@ -875,10 +927,21 @@ def main():
             entry = annotate_drop_protection({
                 "pid": pid, "name": p.get("full_name") or pid,
                 "pos": pos, "team": p.get("team"), "role": role,
+                "injury": p.get("injury_status") or "",
                 "lines": lines, "played_volumes": played,
                 "weighted_volume": weighted_volume(
                     [vol for _, _, vol in lines]),
             })
+            # Insurance cover (rule 8 exception): bench only — a
+            # starter/IR occupant is never in the drop pool anyway.
+            entry["insurance"] = (
+                insurance_label(
+                    entry, players,
+                    {str(x) for x in (mine.get("players") or [])},
+                    weekly_stats,
+                    team_played=team_played.get(p.get("team"),
+                                                set()))
+                if role == "bench" else None)
             roster_table.append(entry)
             if role == "bench":
                 bench.append(entry)
@@ -971,9 +1034,15 @@ def main():
                        if drop.get("protected") else
                        f" [trend {drop.get('trend', 'flat')} "
                        f"{fmt_volumes(drop.get('volumes') or [])}]")
+            # Insurance named only as the whole bench (pick_drop
+            # excludes him otherwise) — say what dropping him strands.
+            insur = (f" [INSURANCE — cover for {drop['insurance']}; "
+                     f"named only because the bench has no other "
+                     f"drop]" if drop.get("insurance") else "")
             drop_txt = (f" DROP {drop['name']} "
                         f"({drop['pos']},{drop['team']}) "
-                        f"[{fmt_lines(drop['lines'])}]{protect}{costly}")
+                        f"[{fmt_lines(drop['lines'])}]{protect}"
+                        f"{insur}{costly}")
         else:
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
@@ -1003,12 +1072,17 @@ def main():
     if roster_table:
         print()
         print("=== DROP PROTECTION — my roster (last-3 volume trend; "
-              "rising = bar raised x1.5, still droppable) ===")
+              "rising = bar raised x1.5, still droppable; insurance "
+              "cover for my injured starter is not a drop) ===")
         role_order = {"bench": 0, "starter": 1, "IR": 2}
         for e in sorted(roster_table,
                         key=lambda e: (role_order.get(e["role"], 3),
+                                       bool(e.get("insurance")),
                                        _drop_score(e))):
             flag = (" [RISING VOLUME — bar raised]" if e["protected"] else "")
+            if e.get("insurance"):
+                flag += (f" [INSURANCE — cover for "
+                         f"{e['insurance']}, not a drop]")
             print(f"{e['name']} ({e['pos']},{e['team']}) [{e['role']}] "
                   f"vol {fmt_volumes(e['volumes'])} "
                   f"trend {e['trend']}{flag}")
