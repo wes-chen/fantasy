@@ -377,6 +377,21 @@ also makes drop protection exact: rising x1.5 times shape x2/3 nets
 x1.0, so a rising same-pos player drops only on raw volume, never
 on shape alone.
 
+## Wire-board insurance drop protection
+
+`insurance_label()` in `bin/wire_board.py` (2026-12-16): a bench
+player who is the fresh beneficiary (freshness gate above) of an
+injured starter on Wesley's own roster, absorbed a real role in his
+latest played week (`INSURANCE_MIN_LATEST` = 4 touches, QB-scaled),
+and is not himself hurt, is insurance cover. `pick_drop()` excludes
+him while any other bench player exists (mirror of trade_board G8
+handcuff protection); as the whole bench he is still named, flagged
+`[INSURANCE — cover for <starter>]`, and the DROP PROTECTION table
+flags him `not a drop` and sorts him after droppable bench. Live
+case: Pacheco (16 touches W14, trend flat off one played week) was
+the named DROP for the #1 wire add Dec 15-16 while Gibbs was Out —
+rising-volume protection cannot see a one-week contingency.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
