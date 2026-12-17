@@ -1767,6 +1767,81 @@ def this_week_lineup_ids(bypos, eff_slots, flex_slots, bye_of, inj_of,
     return starters + pool[:flex_slots]
 
 
+# Insurance cover (2026-12-17 mirror of wire_board rule 8, Pacheco/Gibbs
+# lesson): the Dec 16 wire fix protected Pacheco there, but this board
+# still named him the lone G8 DROP CANDIDATE on Dec 17 while Gibbs was
+# [!Questionable] — G6's handcuff map reads depth_chart_order (Vaki
+# depth 1, Pacheco rank 3, both garbage), ahead-out only fires on HURT
+# starters, and the last-game role shield needs >= 2 games in the
+# nflverse usage row (Pacheco's DET row has 1). Same definition as the
+# wire board, adapted to this board's data: a bench player who is the
+# same-team/same-position cover for an injured projected starter ahead
+# of him (search_rank, never depth order) and actually absorbed the
+# role in his last game is not a drop. A Questionable starter who
+# played a full role in the same-or-later week than the backup's
+# absorbed game has his job back (Singletary freshness gate) — no
+# insurance. Cold backup, hurt backup, other-team starter, and stale
+# absorbed games earn nothing; missing usage degrades to no insurance,
+# never an invented role.
+INSURANCE_STATUSES = ("Questionable", "Doubtful", "Out", "IR")
+INSURANCE_MIN_TOUCHES = 4     # absorbed role: last-game carries+targets
+INSURANCE_MIN_SNAP = 0.40     # ...or snap share (the QB path: usage
+                              # touches exclude pass attempts)
+INSURANCE_MAX_WEEKS_AGO = 2   # absorbed game must be this recent
+INSURANCE_STALE_TOUCHES = 6   # Q starter's full-role floor (wire gate)
+
+
+def insurance_cover(bench, lineup, players, last_role=None,
+                    nfl_week=None):
+    """{bench_sid: 'Starter Name [!Status]'} for insurance cover.
+
+    bench/lineup: dicts with id + pos (main's ROS bench / projected
+    lineup). players: Sleeper players DB. last_role: {sid: {'week',
+    'touches', 'snap'}} from nflverse usage (snap as a fraction).
+    Returns {} on empty/missing inputs — protection needs evidence."""
+    out = {}
+    last_role = last_role or {}
+    for b in bench or []:
+        pos = b.get("pos")
+        if pos not in ("QB", "RB", "WR", "TE"):
+            continue
+        sid = str(b.get("id"))
+        bp = players.get(sid) or {}
+        team = bp.get("team")
+        if not team or (bp.get("injury_status") or "") in HURT:
+            continue
+        role = last_role.get(sid) or {}
+        week = role.get("week") or 0
+        if nfl_week is not None and week < nfl_week - \
+                INSURANCE_MAX_WEEKS_AGO:
+            continue  # absorbed game too old (or no usage row at all)
+        if (role.get("touches") or 0) < INSURANCE_MIN_TOUCHES and \
+                (role.get("snap") or 0) < INSURANCE_MIN_SNAP:
+            continue  # did not absorb the role
+        my_rank = bp.get("search_rank") or 9999
+        for s in lineup or []:
+            if s.get("pos") != pos or str(s.get("id")) == sid:
+                continue
+            sp = players.get(str(s.get("id"))) or {}
+            status = sp.get("injury_status") or ""
+            if sp.get("team") != team or status not in \
+                    INSURANCE_STATUSES:
+                continue
+            if (sp.get("search_rank") or 9999) >= my_rank:
+                continue  # cover must sit behind the injured starter
+            if status == "Questionable":
+                srole = last_role.get(str(s.get("id"))) or {}
+                if (srole.get("week") or 0) >= week and (
+                        (srole.get("touches") or 0)
+                        >= INSURANCE_STALE_TOUCHES
+                        or (srole.get("snap") or 0)
+                        >= INSURANCE_MIN_SNAP):
+                    continue  # stale tag: starter played a full role
+            out[sid] = f"{sp.get('full_name')} [!{status}]"
+            break
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--league", required=True)
@@ -3212,6 +3287,25 @@ def main():
                         if str(x["id"]) not in my_lineup_ids}
     except Exception:  # noqa: BLE001 — degrade to no week protection
         _tw_starters = set()
+    # 2026-12-17: insurance cover (wire rule 8 mirror) — bench cover
+    # for my own injured projected starter who absorbed the role.
+    # Last-game role from nflverse usage, keyed to Sleeper ids; no
+    # games floor here (Pacheco's DET usage row has 1 game, which is
+    # exactly why the recent-role shield missed him).
+    _insurance = {}
+    try:
+        _last_role = {}
+        for _nk, _u in (nfl_usage or {}).items():
+            _sid = sid_of_nkey(_nk)
+            if _sid:
+                _last_role[str(_sid)] = {
+                    "week": _u.get("last_week") or 0,
+                    "touches": _u.get("last_touches") or 0,
+                    "snap": _u.get("last_snap") or 0}
+        _insurance = insurance_cover(bench, my_lineup, players,
+                                     _last_role, nfl_week)
+    except Exception:  # noqa: BLE001 — degrade to no insurance set
+        _insurance = {}
     try:
         _prot = {b["sid"] for h in hm_cache for b in h["backups"]
                  if b.get("status") == "mine" and b.get("sid")}
@@ -3232,6 +3326,11 @@ def main():
         # 2026-12-03: this week's starters (bye/injury cover) — same set,
         # same agreement with the clog audit below.
         _prot |= _tw_starters
+        # 2026-12-17: insurance cover — dropping him strands the
+        # injured starter's slot and hands the heir to the opponent
+        # (Dec 13 Johnston shape, self-inflicted). Same set, same
+        # agreement with the clog audit below.
+        _prot |= set(_insurance)
     except Exception:  # noqa: BLE001 — degrade to the old legal-only pool
         _prot = set()
     # 2026-11-15: a duplicate K/DEF is the cheapest drop on the roster,
@@ -3534,14 +3633,20 @@ def main():
         _ranked, _drops = fi.clog_audit(
             _ball, handcuff_of=_hcuff, ahead_out=_ahead,
             rising={s: True for s in (buy_low_sids | recent_sids)},
-            onblock=set(onblock) | set(holds),
+            onblock=set(onblock) | set(holds) | set(_insurance),
             droppable_unpriced=_dup_kdef, this_week=_tw_starters)
-        for _r in _ranked[:6]:
+        # Print the FULL ranking, not the cheapest 6 (2026-12-17):
+        # the DROP CANDIDATE / held player can rank below six val-0
+        # bench lines (Pacheco did), and a named drop with no clog
+        # line above it hides why he is droppable — or protected.
+        for _r in _ranked:
             _tags = ("[handcuff]" if _r["sid"] in _hcuff else "") + \
                     ("[ahead-out]" if _r["sid"] in _ahead else "") + \
                     ("[rising]" if _r["sid"] in buy_low_sids else "") + \
                     ("[recent-role]" if _r["sid"] in recent_sids else "") + \
                     ("[hold]" if _r["sid"] in holds else "") + \
+                    (f"[insurance: cover for {_insurance[_r['sid']]}]"
+                     if _r["sid"] in _insurance else "") + \
                     ("[starts-this-week]" if _r.get("this_week") else "")
             # 2026-11-07: clog lines carry the same [!STATUS] tag as
             # the roster / radar lines — the ranked dicts already carry
