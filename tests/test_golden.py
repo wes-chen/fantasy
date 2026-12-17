@@ -1770,6 +1770,96 @@ check("clog_audit this_week: combines with on-block (both excluded, "
       fi.clog_audit(_TW_BENCH, onblock={"b"}, this_week={"a"})[1]
       == ["Priced TE"])
 
+# Insurance cover mirror (2026-12-17, Pacheco/Gibbs on THIS board):
+# wire rule 8 protected Pacheco on the wire board Dec 16, but the
+# trade board still named him the lone G8 DROP CANDIDATE Dec 17 —
+# G6 reads depth_chart_order (Vaki 1, Pacheco 3), ahead-out needs a
+# HURT starter (Gibbs was Questionable), and the recent-role shield
+# needs >= 2 usage games (Pacheco's DET row has 1). Same-team cover
+# for my injured projected starter + absorbed last game = not a drop.
+_INS_PLAYERS = {
+    "10": {"full_name": "Isiah Pacheco", "team": "DET",
+           "position": "RB", "search_rank": 151},
+    "11": {"full_name": "Jahmyr Gibbs", "team": "DET",
+           "position": "RB", "search_rank": 1,
+           "injury_status": "Questionable"},
+    "12": {"full_name": "Other Starter", "team": "KC",
+           "position": "RB", "search_rank": 5,
+           "injury_status": "Out"},
+}
+_INS_BENCH = [{"id": "10", "name": "Isiah Pacheco", "pos": "RB",
+               "val": 89}]
+_INS_LINEUP = [{"id": "11", "name": "Jahmyr Gibbs", "pos": "RB",
+                "val": 9988}]
+_INS_ROLE = {"10": {"week": 14, "touches": 16, "snap": 0.42},
+             "11": {"week": 13, "touches": 22, "snap": 0.59}}
+check("insurance: cover for my Q starter who missed the absorbed "
+      "game is protected (Pacheco/Gibbs shape)",
+      tb.insurance_cover(_INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+                         _INS_ROLE, 15)
+      == {"10": "Jahmyr Gibbs [!Questionable]"})
+check("insurance: stale Q starter (full role same week) earns none",
+      tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+          {"10": {"week": 14, "touches": 4, "snap": 0.2},
+           "11": {"week": 14, "touches": 12, "snap": 0.6}}, 15) == {})
+check("insurance: cold backup / hurt backup / stale absorbed game "
+      "earn none",
+      tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+          {"10": {"week": 14, "touches": 2, "snap": 0.1}}, 15) == {}
+      and tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP,
+          dict(_INS_PLAYERS,
+               **{"10": dict(_INS_PLAYERS["10"],
+                             injury_status="Out")}),
+          _INS_ROLE, 15) == {}
+      and tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+          {"10": {"week": 11, "touches": 16, "snap": 0.42}}, 15)
+      == {})
+check("insurance: other-team injured starter / healthy starter / "
+      "missing usage earn none, never invented",
+      tb.insurance_cover(
+          _INS_BENCH,
+          [{"id": "12", "name": "Other Starter", "pos": "RB",
+            "val": 5000}],
+          _INS_PLAYERS, _INS_ROLE, 15) == {}
+      and tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP,
+          dict(_INS_PLAYERS,
+               **{"11": dict(_INS_PLAYERS["11"],
+                             injury_status="")}),
+          _INS_ROLE, 15) == {}
+      and tb.insurance_cover(_INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+                             {}, 15) == {}
+      and tb.insurance_cover([], [], {}, None, 15) == {})
+check("insurance: snap share alone absorbs (QB path, usage touches "
+      "exclude pass attempts)",
+      tb.insurance_cover(
+          [{"id": "20", "name": "Backup QB", "pos": "QB", "val": 0}],
+          [{"id": "21", "name": "Starter QB", "pos": "QB",
+            "val": 3000}],
+          {"20": {"full_name": "Backup QB", "team": "JAX",
+                  "position": "QB", "search_rank": 532},
+           "21": {"full_name": "Starter QB", "team": "JAX",
+                  "position": "QB", "search_rank": 42,
+                  "injury_status": "Doubtful"}},
+          {"20": {"week": 14, "touches": 1, "snap": 0.9}}, 15)
+      == {"20": "Starter QB [!Doubtful]"})
+check("insurance: one call site in main (def + call), wired into "
+      "drop pool and G8 blocked set, clog line tags it",
+      _src.count("insurance_cover(") == 2
+      and "def insurance_cover(" in _src
+      and "_prot |= set(_insurance)" in _src
+      and "set(holds) | set(_insurance)" in _src
+      and "[insurance: cover for " in _src,
+      f"count={_src.count('insurance_cover(')}")
+check("clog audit prints the full ranking (a DROP CANDIDATE below "
+      "six val-0 lines still gets its clog line, Dec 17 Pacheco)",
+      "for _r in _ranked:" in _src
+      and "for _r in _ranked[:6]:" not in _src)
+
 # ---------------- NF-01: waiver priority cost model ----------------
 _fake_rosters = [
     {"owner_id": "aaa", "roster_id": 1,
@@ -4728,6 +4818,25 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
           _g8tags <= {"[handcuff]", "[ahead-out]", "[rising]", "[recent-role]",
                       "[hold]", "[starts-this-week]"},
           f"tags: {_g8tags}")
+    # Insurance mirror (2026-12-17): a clog line tagged [insurance:
+    # cover for ...] is never a DROP CANDIDATE, and every named DROP
+    # CANDIDATE has its own clog line in the printed ranking (the
+    # full-ranking print — Pacheco ranked 7th, below the old top-6).
+    _ins_names = [ln.strip().split(" (")[0]
+                  for ln in _g8sec.splitlines()
+                  if "[insurance: cover for " in ln]
+    _dc_line = next((ln for ln in _g8sec.splitlines()
+                     if ln.strip().startswith("DROP CANDIDATES:")), "")
+    _dc_names = [re.sub(r"\[!.*?\]", "", n).strip()
+                 for n in _dc_line.split("DROP CANDIDATES:", 1)[1]
+                 .split(",")] if _dc_line else []
+    check(f"{tag}: insurance cover never a DROP CANDIDATE; every "
+          f"candidate has a clog line",
+          all(n not in _dc_names for n in _ins_names)
+          and all(any(ln.strip().startswith(n + " (")
+                      for ln in _g8sec.splitlines())
+                  for n in _dc_names if n),
+          f"insurance={_ins_names} drops={_dc_names}")
     check(f"{tag}: G3 trending velocity line",
           "trending velocity (Sleeper-wide adds" in out)
     _tline = next((ln for ln in out.splitlines()
