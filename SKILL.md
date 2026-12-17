@@ -300,8 +300,16 @@ named as a waiver DROP, in the suggested moves or the G8 audit's DROP
 CANDIDATES, and carries a `[hold]` tag on clog lines — the Nov 18
 Garoppolo correction, which the Nov 20 board kept violating because no
 registry recorded it; holds gate waiver drops only, never trades),
-and a roster-clog audit (G8 — bench ranked by contingent value; handcuffs,
-hurt-starter backups, rising-usage players, last-game-role players (see
+and a roster-clog audit (G8 — bench ranked by contingent value, full
+ranking printed (2026-12-17: a DROP CANDIDATE below six val-0 lines
+had no clog line); handcuffs,
+hurt-starter backups, insurance cover (2026-12-17 mirror of wire rule
+8 — same-team cover for my injured projected starter who absorbed
+the role last game, tagged `[insurance: cover for ...]`; G6 depth
+order, ahead-out's HURT-only gate, and the role shield's 2-game floor
+all missed Pacheco behind Questionable Gibbs, so this board named
+him the lone DROP CANDIDATE the day after the wire board protected
+him), rising-usage players, last-game-role players (see
 G1 above), held players (see PROTECTED HOLDS above), this-week starters
 (a bench player filling a slot this week because a ROS starter is on bye
 or hurt — the Dec 1 Ty Johnson case), and unpriced players (K/DEF,
