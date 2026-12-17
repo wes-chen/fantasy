@@ -392,6 +392,33 @@ case: Pacheco (16 touches W14, trend flat off one played week) was
 the named DROP for the #1 wire add Dec 15-16 while Gibbs was Out —
 rising-volume protection cannot see a one-week contingency.
 
+## Trade-board insurance mirror + full clog ranking
+
+`insurance_cover()` in `bin/trade_board.py` (2026-12-17) mirrors the
+wire board's insurance rule onto the trade board's drop pool and G8
+DROP CANDIDATES. Live case: Dec 17 snapusa board named Isiah Pacheco
+the lone DROP CANDIDATE while Jahmyr Gibbs was [!Questionable] —
+G6's handcuff map reads `depth_chart_order` (Sione Vaki depth 1,
+Pacheco rank 3), ahead-out only fires on HURT starters, and the
+last-game role shield needs >= 2 games in the nflverse usage row
+(Pacheco's DET row has 1 game, 16 touches W14). Definition: bench
+player, same NFL team + position as an injured (Questionable /
+Doubtful / Out / IR) projected starter ahead of him by Sleeper
+`search_rank` (never depth order), who absorbed the role in his
+last game within 2 weeks (>= 4 carries+targets or >= 40% snaps —
+the snap path covers QBs, whose usage touches exclude pass
+attempts), and is not himself hurt. A Questionable starter who
+played a full role (>= 6 touches or >= 40% snaps) in the
+same-or-later week than the backup's absorbed game is a stale tag
+(Singletary gate) — no insurance. Cold/hurt backup, other-team
+starter, missing usage: no insurance, never invented. The set joins
+the shared `_prot` drop-pool protection and the G8 blocked set;
+clog lines tag `[insurance: cover for <starter> [!STATUS]]`. The
+clog audit also prints the FULL bench ranking instead of the
+cheapest 6 — Pacheco ranked 7th below val-0 lines, so the named
+DROP CANDIDATE (and the protected-holds fixture target) had no clog
+line at all.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
