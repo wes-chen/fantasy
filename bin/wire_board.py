@@ -122,6 +122,20 @@ Ranking rules, from the season's waiver lessons:
      role growing, not a featured role failing). QBs excluded
      (attempt efficiency is a different scale). Volume stays
      primary; no high-efficiency bonus.
+ 12. Questionable-cover audit (2026-12-18, Dec 13 Johnston rule):
+     for every Questionable/Doubtful player on Wesley's roster
+     (starter or bench cover), name the same-team/same-position
+     absorbers BEFORE inactives, with live status (mine / FA with
+     acquisition tag / rostered elsewhere), kickoff deadline, and
+     the exact ADD/DROP if the top FA absorber is needed. The
+     beneficiary boost (rule 2) only fires for heirs BEHIND an
+     injured starter — Harris/Johnston was ahead in search_rank,
+     so no surface named Johnston until jmmurillo had him (23.1).
+     Absorbers rank by latest played snaps, then weighted volume
+     (Dec 17 Jacobs lesson: Brooks 32 snaps is RB2, Kaleb Johnson
+     2 snaps is RB3 — volume alone names the wrong heir), hurt
+     absorbers excluded, a Q tag on a player who played a full
+     role last week prints as possibly stale (rule 2 gate).
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -131,6 +145,8 @@ consensus defaults to the goal workspace hidden_files/consensus.json
 when present.
 """
 import argparse, csv, gzip, json, os, sys, time, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fantasy_insights as fi
@@ -717,6 +733,112 @@ def insurance_label(entry, players, my_ids, weekly_stats,
     return detail["label"]
 
 
+# Questionable-cover audit (rule 12): Wesley's own Q/Doubtful
+# players, starter or bench — a bench-cover inactive kills the
+# auto-sub slot the same way a starter inactive kills the lineup.
+COVER_STATUSES = ("Questionable", "Doubtful")
+COVER_TOP = 3  # absorbers named per questionable player
+
+
+def questionable_cover(roster_table, players, weekly_stats, rostered,
+                       my_ids, team_played=None):
+    """Rule 12 audit rows for Wesley's Questionable/Doubtful roster
+    players (starter/bench, never IR — an IR occupant's absence is
+    already priced). Each row: the player, a stale-tag note when he
+    played a full role in his team's latest played week (rule 2
+    freshness gate; the contingency still prints, labeled), and
+    the top COVER_TOP same-team/same-position absorbers. Absorbers
+    are NOT gated on being behind him in search_rank — Johnston was
+    ahead of Harris, which is exactly why rule 2 never named him.
+    Ranking is latest played snaps first, weighted volume second
+    (Brooks 32 snaps/RB2 over Kaleb Johnson 2 snaps/RB3, Dec 17),
+    depth-chart order breaking ties (a QB2 with no snaps yet).
+    Hurt absorbers (HURT) are excluded — they absorb nothing;
+    Questionable absorbers stay, flagged by their injury field (a
+    dinged cover is the Pacheco-ankle case, Dec 17). Signal floor:
+    snaps, volume, or a depth-chart slot — a teamless/depthless
+    namesake never prints. Status: 'mine' / 'rostered' / 'fa'."""
+    rostered = {str(p) for p in (rostered or ())}
+    my_ids = {str(p) for p in (my_ids or ())}
+    rows = []
+    for e in roster_table or []:
+        if e.get("role") not in ("starter", "bench"):
+            continue
+        if (e.get("injury") or "") not in COVER_STATUSES:
+            continue
+        pos, team = e.get("pos"), e.get("team")
+        if pos not in POSITIONS or not team:
+            continue
+        stale_note = None
+        if e["injury"] == "Questionable":
+            detail = {"label": f"{e.get('name')} [!Questionable]",
+                      "starter_id": str(e.get("pid")),
+                      "status": "Questionable", "team": team}
+            fresh, note = beneficiary_freshness(
+                detail, weekly_stats, pos,
+                team_played=(team_played or {}).get(team, set())
+                if team_played is not None else None)
+            if not fresh and note:
+                stale_note = note.replace("— no boost",
+                                          "— tag may be stale")
+        absorbers = []
+        for pid, p in (players or {}).items():
+            pid = str(pid)
+            if pid == str(e.get("pid")):
+                continue
+            if p.get("team") != team or p.get("position") != pos:
+                continue
+            if (p.get("injury_status") or "") in HURT:
+                continue
+            lines = build_lines(pid, weekly_stats, pos)
+            wv = weighted_volume([vol for _, _, vol in lines])
+            snaps = None
+            for wk in sorted(weekly_stats or {}, reverse=True):
+                s = (weekly_stats[wk] or {}).get(pid) or {}
+                if s.get("gp"):
+                    snaps = s.get("off_snp") or 0
+                    break
+            depth = p.get("depth_chart_order")
+            if not snaps and wv <= 0 and not depth:
+                continue  # no role signal at all
+            absorbers.append({
+                "pid": pid, "name": p.get("full_name") or pid,
+                "pos": pos, "team": team,
+                "injury": p.get("injury_status") or "",
+                "status": ("mine" if pid in my_ids else
+                           "rostered" if pid in rostered else "fa"),
+                "snaps": snaps, "weighted_volume": wv,
+                "lines": lines, "depth": depth,
+            })
+        absorbers.sort(key=lambda a: (-(a["snaps"] or 0),
+                                      -a["weighted_volume"],
+                                      a["depth"] or 99, a["name"]))
+        rows.append({"pid": str(e.get("pid")), "name": e.get("name"),
+                     "pos": pos, "team": team, "role": e.get("role"),
+                     "injury": e["injury"], "stale_note": stale_note,
+                     "absorbers": absorbers[:COVER_TOP]})
+    return rows
+
+
+def fmt_kickoff(kickoff_ms, now_ms):
+    """'kickoff Sun 10:00am PT' / 'kicked off Sun 10:00am PT — add
+    window closed' from epoch ms; None/unparseable -> '' (never an
+    invented deadline)."""
+    if not kickoff_ms:
+        return ""
+    try:
+        dt = datetime.fromtimestamp(
+            int(kickoff_ms) / 1000,
+            tz=ZoneInfo("America/Los_Angeles"))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+    when = (f"{dt.strftime('%a')} "
+            f"{dt.strftime('%I:%M%p').lower().lstrip('0')} PT")
+    if now_ms and int(kickoff_ms) <= int(now_ms):
+        return f"kicked off {when} — add window closed"
+    return f"kickoff {when}"
+
+
 def _drop_score(b):
     """Trend+level drop ranking, lowest drops first. Entries without
     trend annotation (legacy/test dicts) read flat/unprotected."""
@@ -902,6 +1024,8 @@ def main():
     # Roster table: every rostered player with last-3 volume + trend
     # flag (rule 8) — starters/IR shown for context, bench is the pool.
     bench, roster_table = [], []
+    my_ids = ({str(x) for x in (mine.get("players") or [])}
+              if mine else set())
     if mine:
         starters = set(str(p) for p in (mine.get("starters") or []))
         reserve = set(str(p) for p in (mine.get("reserve") or []))
@@ -936,9 +1060,7 @@ def main():
             # starter/IR occupant is never in the drop pool anyway.
             entry["insurance"] = (
                 insurance_label(
-                    entry, players,
-                    {str(x) for x in (mine.get("players") or [])},
-                    weekly_stats,
+                    entry, players, my_ids, weekly_stats,
                     team_played=team_played.get(p.get("team"),
                                                 set()))
                 if role == "bench" else None)
@@ -992,21 +1114,24 @@ def main():
     if consensus is not None:
         print("Consensus sentiment annotated (tiebreaker/disagreement "
               "flag only, never rank input).")
-    for i, c in enumerate(ranked[:a.top], 1):
+    def _path_tag(pid, team):
+        """[FA NOW]/[CLAIM — ...] acquisition tag (rule 5 model),
+        shared by ranked lines and the rule 12 cover audit."""
+        nfl_team = NFLVERSE_TEAM.get(team, team)
         path = tb.acquisition_path(
-            c["pid"], recent_drops, clear_days, now_ms,
-            game_kickoffs=kickoffs,
-            team=NFLVERSE_TEAM.get(c["team"], c["team"]),
+            pid, recent_drops, clear_days, now_ms,
+            game_kickoffs=kickoffs, team=nfl_team,
             run_minute=run_minute)
         if path == "fa":
-            tag = "[FA NOW — instant add, no priority cost]"
-        else:
-            eta = tb.claim_eta(
-                c["pid"], recent_drops, clear_days, weekly_lbl, now_ms,
-                game_kickoffs=kickoffs,
-                team=NFLVERSE_TEAM.get(c["team"], c["team"]),
-                run_minute=run_minute)
-            tag = f"[CLAIM — {eta}; burns #{priority}]"
+            return "[FA NOW — instant add, no priority cost]"
+        eta = tb.claim_eta(
+            pid, recent_drops, clear_days, weekly_lbl, now_ms,
+            game_kickoffs=kickoffs, team=nfl_team,
+            run_minute=run_minute)
+        return f"[CLAIM — {eta}; burns #{priority}]"
+
+    for i, c in enumerate(ranked[:a.top], 1):
+        tag = _path_tag(c["pid"], c["team"])
         bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
                 if c["beneficiary"] else
                 f" [BENEFICIARY STALE: {c['beneficiary_stale']}]"
@@ -1050,6 +1175,92 @@ def main():
               f"[{fmt_lines(c['lines'])}]{fmt_efficiency(c)}"
               f"{bene}{motiv} {tag}{sched}"
               f"{fmt_consensus(c)} |{drop_txt}")
+
+    # Rule 12: questionable-cover audit — absorbers for Wesley's
+    # Q/Doubtful players named before inactives, with the exact
+    # add/drop and kickoff deadline (Dec 13 Johnston rule).
+    cover = questionable_cover(roster_table, players, weekly_stats,
+                               rostered, my_ids,
+                               team_played=team_played)
+    print()
+    print("=== QUESTIONABLE COVER — my Q/Doubtful players, "
+          "absorbers named before inactives ===")
+    if not cover:
+        print("(no Questionable/Doubtful players on my roster)")
+    for row in cover:
+        stale = (f" [STALE TAG? {row['stale_note']}]"
+                 if row["stale_note"] else "")
+        kick = fmt_kickoff(
+            kickoffs.get(NFLVERSE_TEAM.get(row["team"],
+                                           row["team"])), now_ms)
+        print(f"{row['name']} ({row['pos']},{row['team']}) "
+              f"[{row['role']}] [!{row['injury']}]{stale}"
+              + (f" — {kick}" if kick else
+                 " — kickoff unknown (no schedule row)"))
+        for ab in row["absorbers"]:
+            inj = f" [!{ab['injury']}]" if ab["injury"] else ""
+            snaps = (f"{ab['snaps']} snaps last played"
+                     if ab["snaps"] is not None else "no played week")
+            if ab["status"] == "mine":
+                status = "[already mine — no add needed]"
+            elif ab["status"] == "rostered":
+                status = "[rostered elsewhere — no add available]"
+            else:
+                status = _path_tag(ab["pid"], ab["team"])
+            print(f"  absorber: {ab['name']} ({ab['pos']},"
+                  f"{ab['team']}){inj} {snaps}, "
+                  f"wvol {ab['weighted_volume']:.1f} "
+                  f"[{fmt_lines(ab['lines'])}] {status}")
+        fa_abs = [a for a in row["absorbers"] if a["status"] == "fa"]
+        mine_absorbers = [a for a in row["absorbers"]
+                          if a["status"] == "mine"]
+        if mine_absorbers:
+            # Cover already rostered: naming an ADD/DROP anyway
+            # (Saylors for Gibbs while Pacheco is mine) is a trap
+            # move. FA name prints as fallback only, no drop priced.
+            fallback = (f"; FA fallback {fa_abs[0]['name']} "
+                        f"{_path_tag(fa_abs[0]['pid'], fa_abs[0]['team'])}"
+                        if fa_abs else "")
+            print(f"  if ruled out: cover already mine "
+                  f"({mine_absorbers[0]['name']}) — no add "
+                  f"needed{fallback}")
+        elif fa_abs:
+            top_fa = fa_abs[0]
+            # Never drop my own absorber to add the FA one.
+            mine_abs = {a["pid"] for a in row["absorbers"]
+                        if a["status"] == "mine"}
+            pool = [b for b in bench
+                    if str(b.get("pid")) not in mine_abs] or bench
+            drop = pick_drop(pool, row["pos"])
+            if drop:
+                flags = ""
+                if drop.get("protected"):
+                    flags += (f" [RISING VOLUME — bar raised: "
+                              f"{fmt_volumes(drop.get('volumes') or [])}]")
+                if drop.get("insurance"):
+                    flags += (f" [INSURANCE — cover for "
+                              f"{drop['insurance']}]")
+                if str(drop.get("pid")) == row["pid"]:
+                    flags += (" [drop is the questionable player "
+                              "himself]")
+                print(f"  if ruled out and bench does not cover: "
+                      f"ADD {top_fa['name']} / DROP "
+                      f"{drop['name']} ({drop['pos']},"
+                      f"{drop['team']}){flags} "
+                      f"{_path_tag(top_fa['pid'], top_fa['team'])}"
+                      + (f" — before {kick}" if kick
+                         and "kicked off" not in kick else ""))
+            else:
+                print(f"  if ruled out and bench does not cover: "
+                      f"ADD {top_fa['name']} "
+                      f"(bench empty, no drop) "
+                      f"{_path_tag(top_fa['pid'], top_fa['team'])}")
+        elif row["absorbers"]:
+            print("  if ruled out: no FA absorber — cover is mine "
+                  "or rostered elsewhere (above)")
+        else:
+            print("  if ruled out: no same-team/position absorber "
+                  "with a role signal — bench cover only")
 
     # Rule 9, other direction: crowd names the engine top-10 doesn't
     # carry. Printed, never ranked in — chat prices whether it's a
