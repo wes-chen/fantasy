@@ -78,6 +78,19 @@ record); engine top-5 absent from consensus and consensus names
 outside the engine top-10 both carry `[DISAGREE]`; missing file =
 board exactly as before. The Monday waiver job refreshes
 consensus.json before ranking and reports disagreements explicitly.
+Questionable-cover audit (2026-12-18, Dec 13 Johnston rule): a
+`=== QUESTIONABLE COVER ===` section names, for every
+Questionable/Doubtful player on Wesley's roster (starter or bench
+cover), the top-3 same-team/same-position absorbers ranked by latest
+played snaps then weighted volume (Brooks 32 snaps over Kaleb Johnson
+2 — volume alone names the wrong heir; absorbers are not gated on
+being behind him in search_rank, Johnston was ahead of Harris), each
+with live status (already mine / rostered elsewhere / FA with
+[FA NOW]/[CLAIM] tag), the kickoff deadline, and the exact ADD/DROP
+if ruled out — suppressed to a no-add line when cover is already
+mine, FA name as fallback only. A Q tag on a player who played a
+full role last week prints `[STALE TAG? ...]` (freshness gate);
+hurt absorbers are excluded, Questionable absorbers stay flagged.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
