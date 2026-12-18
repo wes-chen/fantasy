@@ -7043,6 +7043,121 @@ check("wire: efficiency missing data degrades to x1.0, no crash",
           [{"name": "X", "pos": "WR"}])[0]["eff_mult"] == 1.0
       and wb.fmt_efficiency({"name": "X"}) == "")
 
+# Questionable-cover audit (rule 12, 2026-12-18; Dec 13 Johnston
+# rule): absorbers for Wesley's Q/Doubtful players named before
+# inactives. Johnston was AHEAD of Harris in search_rank, so the
+# rule 2 beneficiary gate never named him; the audit must.
+_cover_players = {
+    "harris": {"full_name": "Tre Harris", "team": "LAC",
+               "position": "WR", "search_rank": 300,
+               "injury_status": "Questionable"},
+    "johnston": {"full_name": "Quentin Johnston", "team": "LAC",
+                 "position": "WR", "search_rank": 100},
+    "davis": {"full_name": "Derius Davis", "team": "LAC",
+              "position": "WR", "search_rank": 400},
+    "hurt": {"full_name": "Hurt WR", "team": "LAC", "position": "WR",
+             "search_rank": 150, "injury_status": "Out"},
+    "ghost": {"full_name": "Ghost WR", "team": "LAC",
+              "position": "WR", "search_rank": 900},
+}
+_cover_stats = {14: {
+    "johnston": {"gp": 1, "off_snp": 55, "rec_tgt": 9},
+    "davis": {"gp": 1, "off_snp": 30, "rec_tgt": 4},
+    "hurt": {"gp": 1, "off_snp": 60, "rec_tgt": 10},
+    "harris": {"gp": None}}}
+_cover = wb.questionable_cover(
+    [{"pid": "harris", "name": "Tre Harris", "pos": "WR",
+      "team": "LAC", "role": "bench", "injury": "Questionable"}],
+    _cover_players, _cover_stats,
+    rostered={"harris", "johnston"}, my_ids={"harris"},
+    team_played={"LAC": {14}})
+check("wire: cover audit names absorber ahead in search_rank "
+      "(Johnston shape), status rostered/fa",
+      len(_cover) == 1
+      and [a["name"] for a in _cover[0]["absorbers"]]
+      == ["Quentin Johnston", "Derius Davis"]
+      and _cover[0]["absorbers"][0]["status"] == "rostered"
+      and _cover[0]["absorbers"][1]["status"] == "fa"
+      and _cover[0]["stale_note"] is None)
+# Snaps rank absorbers, not volume: Brooks (32 snaps, RB2) over
+# Kaleb Johnson (2 snaps, RB3) even on lower volume (Dec 17).
+_rb_players = {
+    "jacobs": {"full_name": "Josh Jacobs", "team": "GB",
+               "position": "RB", "search_rank": 20,
+               "injury_status": "Questionable"},
+    "brooks": {"full_name": "Chris Brooks", "team": "GB",
+               "position": "RB", "search_rank": 500},
+    "kaleb": {"full_name": "Kaleb Johnson", "team": "GB",
+              "position": "RB", "search_rank": 350},
+}
+_rb_cover = wb.questionable_cover(
+    [{"pid": "jacobs", "name": "Josh Jacobs", "pos": "RB",
+      "team": "GB", "role": "starter", "injury": "Questionable"}],
+    _rb_players,
+    {14: {"jacobs": {"gp": 1, "off_snp": 50, "rush_att": 20,
+                     "rec_tgt": 2},
+          "brooks": {"gp": 1, "off_snp": 32, "rush_att": 2,
+                     "rec_tgt": 2},
+          "kaleb": {"gp": 1, "off_snp": 2, "rush_att": 5}}},
+    rostered={"jacobs"}, my_ids={"jacobs"},
+    team_played={"GB": {14}})
+check("wire: cover absorbers rank by snaps (Brooks over Kaleb), "
+      "full-role Q tag flagged possibly stale",
+      [a["name"] for a in _rb_cover[0]["absorbers"]]
+      == ["Chris Brooks", "Kaleb Johnson"]
+      and "tag may be stale" in _rb_cover[0]["stale_note"]
+      and "played W14 (22 tch)" in _rb_cover[0]["stale_note"])
+# Only Q/Doubtful starter/bench rows audit: healthy, Out, and IR
+# occupants never print (their absence is already priced).
+check("wire: cover audit skips healthy/Out/IR roster rows",
+      wb.questionable_cover(
+          [{"pid": "a", "name": "Healthy", "pos": "WR", "team": "LAC",
+            "role": "starter", "injury": ""},
+           {"pid": "b", "name": "Out Guy", "pos": "WR", "team": "LAC",
+            "role": "starter", "injury": "Out"},
+           {"pid": "c", "name": "IR Q", "pos": "WR", "team": "LAC",
+            "role": "IR", "injury": "Questionable"}],
+          _cover_players, _cover_stats, set(), set()) == [])
+# Mine status + top-3 cap + Q absorber kept and flagged (dinged
+# cover, Pacheco-ankle shape).
+_many = {"gibbs": {"full_name": "Jahmyr Gibbs", "team": "DET",
+                   "position": "RB", "search_rank": 5,
+                   "injury_status": "Doubtful"}}
+_many_stats = {14: {}}
+for _i in range(5):
+    _many[f"rb{_i}"] = {"full_name": f"RB{_i}", "team": "DET",
+                        "position": "RB", "search_rank": 100 + _i,
+                        "injury_status": ("Questionable"
+                                          if _i == 0 else "")}
+    _many_stats[14][f"rb{_i}"] = {"gp": 1, "off_snp": 50 - _i,
+                                  "rush_att": 5}
+_many_cover = wb.questionable_cover(
+    [{"pid": "gibbs", "name": "Jahmyr Gibbs", "pos": "RB",
+      "team": "DET", "role": "starter", "injury": "Doubtful"}],
+    _many, _many_stats, rostered={"gibbs", "rb0"},
+    my_ids={"gibbs", "rb0"}, team_played={"DET": {14}})
+check("wire: cover audit caps at 3, mine status, Q absorber kept",
+      len(_many_cover[0]["absorbers"]) == wb.COVER_TOP == 3
+      and _many_cover[0]["absorbers"][0]["status"] == "mine"
+      and _many_cover[0]["absorbers"][0]["injury"] == "Questionable"
+      and _many_cover[0]["stale_note"] is None)
+check("wire: kickoff formatting PT, past kickoff closed, "
+      "missing never invented",
+      wb.fmt_kickoff(1766264400000, 1766264400000 - 3600000)
+      .startswith("kickoff ")
+      and "add window closed" in wb.fmt_kickoff(
+          1766264400000, 1766264400000 + 3600000)
+      and wb.fmt_kickoff(None, 1) == ""
+      and wb.fmt_kickoff("junk", 1) == "")
+_wire_src = open(os.path.join(SKILL, "bin", "wire_board.py")).read()
+check("wire: cover audit wired once in main, header + exact "
+      "add/drop + mine-cover no-add branch print",
+      _wire_src.count("questionable_cover(") == 2
+      and "=== QUESTIONABLE COVER" in _wire_src
+      and "if ruled out and bench does not cover" in _wire_src
+      and "cover already mine" in _wire_src,
+      f"count={_wire_src.count('questionable_cover(')}")
+
 
 print()
 if failures:
