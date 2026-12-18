@@ -419,6 +419,32 @@ cheapest 6 — Pacheco ranked 7th below val-0 lines, so the named
 DROP CANDIDATE (and the protected-holds fixture target) had no clog
 line at all.
 
+## Wire-board questionable-cover audit
+
+`questionable_cover()` in `bin/wire_board.py` (2026-12-18, rule 12;
+Dec 13 Johnston rule): for each Questionable/Doubtful player on
+Wesley's roster (starter or bench, never IR), the top-3
+same-team/same-position absorbers print under
+`=== QUESTIONABLE COVER ===` with live status (mine / rostered
+elsewhere / FA with the shared `_path_tag` acquisition tag), kickoff
+deadline (`fmt_kickoff`, PT; missing schedule row prints unknown,
+never invented), and the exact ADD/DROP if ruled out (drop from
+`pick_drop`, rising/insurance flags carried; dropping the
+questionable player himself is flagged, the Harris shape). When an
+absorber is already mine the ADD/DROP is suppressed to a no-add line
+with the FA name as fallback only — naming Saylors/DROP Tremble
+while Pacheco covered Gibbs was the live trap on first run.
+Absorbers rank by latest played snaps, then weighted volume, then
+depth-chart order: Brooks (32 snaps) is Jacobs' RB2, Kaleb Johnson
+(2 snaps) RB3, and volume alone reversed them (Dec 17). No
+search_rank-ahead gate — Johnston was ahead of Harris, which is why
+the rule 2 beneficiary boost never named him before jmmurillo
+claimed him for 23.1. Hurt absorbers excluded; Questionable
+absorbers kept and flagged (dinged cover). A Q player who played a
+full role in his team's latest played week carries
+`[STALE TAG? ... played W.. — tag may be stale]` (rule 2 freshness
+gate) — the contingency still prints, labeled.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
