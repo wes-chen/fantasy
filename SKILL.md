@@ -88,9 +88,17 @@ being behind him in search_rank, Johnston was ahead of Harris), each
 with live status (already mine / rostered elsewhere / FA with
 [FA NOW]/[CLAIM] tag), the kickoff deadline, and the exact ADD/DROP
 if ruled out — suppressed to a no-add line when cover is already
-mine, FA name as fallback only. A Q tag on a player who played a
-full role last week prints `[STALE TAG? ...]` (freshness gate);
-hurt absorbers are excluded, Questionable absorbers stay flagged.
+mine, FA name as fallback only. Only an absorber with a real role
+drives that move (2026-12-19 Brady Russell case — SEA RB depth 4,
+0 touches, named as the Charbonnet ADD while the real heir was
+rostered elsewhere): any weighted volume, or zero volume only as
+next man up (depth-chart order ≤2, the QB2 shape); a zero-volume
+depth-3+ absorber lists as `[no offensive role — not an add]` and
+the line falls back to bench cover, and a zero-volume body already
+mine never suppresses an add as "cover". A Q tag on a player who
+played a full role last week prints `[STALE TAG? ...]` (freshness
+gate); hurt absorbers are excluded, Questionable absorbers stay
+flagged.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
