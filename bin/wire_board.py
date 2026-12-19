@@ -740,6 +740,23 @@ COVER_STATUSES = ("Questionable", "Doubtful")
 COVER_TOP = 3  # absorbers named per questionable player
 
 
+def cover_add_eligible(absorber):
+    """True when an absorber has a real offensive role worth an
+    ADD (or worth counting as cover already mine). Any weighted
+    volume qualifies; zero volume qualifies only for the next man
+    up (depth-chart order <= 2 — a QB2/RB2 with no snaps yet still
+    inherits the job). A zero-volume depth-3+ body is special
+    teams / blocking only: 2026-12-19 the audit named Brady
+    Russell (SEA RB depth 4, 5 snaps, 0 touches last 3) as the
+    ADD/DROP if Charbonnet was ruled out, while the real heir
+    (Emanuel Wilson) was rostered elsewhere — bench cover was
+    the honest answer, not a zero-touch fullback."""
+    if (absorber.get("weighted_volume") or 0) > 0:
+        return True
+    depth = absorber.get("depth")
+    return depth is not None and depth <= 2
+
+
 def questionable_cover(roster_table, players, weekly_stats, rostered,
                        my_ids, team_played=None):
     """Rule 12 audit rows for Wesley's Questionable/Doubtful roster
@@ -757,7 +774,11 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
     Questionable absorbers stay, flagged by their injury field (a
     dinged cover is the Pacheco-ankle case, Dec 17). Signal floor:
     snaps, volume, or a depth-chart slot — a teamless/depthless
-    namesake never prints. Status: 'mine' / 'rostered' / 'fa'."""
+    namesake never prints. Listing is not recommending: each
+    absorber carries add_eligible (cover_add_eligible), and only
+    an eligible absorber may drive the ADD/DROP or the
+    cover-already-mine suppression. Status: 'mine' / 'rostered'
+    / 'fa'."""
     rostered = {str(p) for p in (rostered or ())}
     my_ids = {str(p) for p in (my_ids or ())}
     rows = []
@@ -801,7 +822,7 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
             depth = p.get("depth_chart_order")
             if not snaps and wv <= 0 and not depth:
                 continue  # no role signal at all
-            absorbers.append({
+            absorber = {
                 "pid": pid, "name": p.get("full_name") or pid,
                 "pos": pos, "team": team,
                 "injury": p.get("injury_status") or "",
@@ -809,7 +830,9 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
                            "rostered" if pid in rostered else "fa"),
                 "snaps": snaps, "weighted_volume": wv,
                 "lines": lines, "depth": depth,
-            })
+            }
+            absorber["add_eligible"] = cover_add_eligible(absorber)
+            absorbers.append(absorber)
         absorbers.sort(key=lambda a: (-(a["snaps"] or 0),
                                       -a["weighted_volume"],
                                       a["depth"] or 99, a["name"]))
@@ -1207,13 +1230,21 @@ def main():
                 status = "[rostered elsewhere — no add available]"
             else:
                 status = _path_tag(ab["pid"], ab["team"])
+            norole = ("" if ab.get("add_eligible") else
+                      " [no offensive role — not an add]")
             print(f"  absorber: {ab['name']} ({ab['pos']},"
                   f"{ab['team']}){inj} {snaps}, "
                   f"wvol {ab['weighted_volume']:.1f} "
-                  f"[{fmt_lines(ab['lines'])}] {status}")
-        fa_abs = [a for a in row["absorbers"] if a["status"] == "fa"]
+                  f"[{fmt_lines(ab['lines'])}] {status}{norole}")
+        # Only an absorber with a real role may drive the move:
+        # a zero-volume depth-3+ FA is not an ADD (Brady Russell
+        # for Charbonnet, Dec 19), and a zero-volume body already
+        # mine is not cover that suppresses one.
+        fa_abs = [a for a in row["absorbers"]
+                  if a["status"] == "fa" and a.get("add_eligible")]
         mine_absorbers = [a for a in row["absorbers"]
-                          if a["status"] == "mine"]
+                          if a["status"] == "mine"
+                          and a.get("add_eligible")]
         if mine_absorbers:
             # Cover already rostered: naming an ADD/DROP anyway
             # (Saylors for Gibbs while Pacheco is mine) is a trap
@@ -1256,8 +1287,9 @@ def main():
                       f"(bench empty, no drop) "
                       f"{_path_tag(top_fa['pid'], top_fa['team'])}")
         elif row["absorbers"]:
-            print("  if ruled out: no FA absorber — cover is mine "
-                  "or rostered elsewhere (above)")
+            print("  if ruled out: no FA absorber with a real "
+                  "role — bench cover only (absorbers above are "
+                  "rostered elsewhere or zero-volume)")
         else:
             print("  if ruled out: no same-team/position absorber "
                   "with a role signal — bench cover only")
