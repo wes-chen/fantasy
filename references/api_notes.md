@@ -440,7 +440,16 @@ depth-chart order: Brooks (32 snaps) is Jacobs' RB2, Kaleb Johnson
 search_rank-ahead gate — Johnston was ahead of Harris, which is why
 the rule 2 beneficiary boost never named him before jmmurillo
 claimed him for 23.1. Hurt absorbers excluded; Questionable
-absorbers kept and flagged (dinged cover). A Q player who played a
+absorbers kept and flagged (dinged cover). Listing is not
+recommending (2026-12-19): `cover_add_eligible()` gates which
+absorber may drive the ADD/DROP, the FA fallback, and the
+cover-already-mine suppression — any weighted volume qualifies,
+zero volume only for next man up (depth-chart order <= 2, QB2
+shape). Live case: Brady Russell (SEA RB depth 4, 5 snaps, 0
+touches last 3) was named ADD/DROP Okonkwo if Charbonnet (Sat
+2pm kickoff) was ruled out, while Emanuel Wilson, the real heir,
+was rostered elsewhere; he now prints `[no offensive role — not
+an add]` and the line reads bench-cover only. A Q player who played a
 full role in his team's latest played week carries
 `[STALE TAG? ... played W.. — tag may be stale]` (rule 2 freshness
 gate) — the contingency still prints, labeled.
