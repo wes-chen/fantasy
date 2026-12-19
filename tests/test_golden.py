@@ -7141,6 +7141,49 @@ check("wire: cover audit caps at 3, mine status, Q absorber kept",
       and _many_cover[0]["absorbers"][0]["status"] == "mine"
       and _many_cover[0]["absorbers"][0]["injury"] == "Questionable"
       and _many_cover[0]["stale_note"] is None)
+# Add-eligibility floor (2026-12-19 Brady Russell case): the audit
+# named Russell (SEA RB depth 4, 5 snaps, 0 touches) as the
+# ADD/DROP if Charbonnet was ruled out while the real heir Wilson
+# was rostered elsewhere. Zero volume + depth 3+ lists but never
+# drives a move; zero-volume next-man-up (depth <=2, QB2 shape)
+# and any real volume stay eligible.
+check("wire: cover add floor — zero-volume depth-4 not an add, "
+      "depth-2 heir and volume depth-3 eligible",
+      not wb.cover_add_eligible(
+          {"weighted_volume": 0.0, "depth": 4})
+      and not wb.cover_add_eligible(
+          {"weighted_volume": 0.0, "depth": None})
+      and wb.cover_add_eligible(
+          {"weighted_volume": 0.0, "depth": 2})
+      and wb.cover_add_eligible(
+          {"weighted_volume": 2.5, "depth": 3}))
+_sea_players = {
+    "charb": {"full_name": "Zach Charbonnet", "team": "SEA",
+              "position": "RB", "search_rank": 101,
+              "injury_status": "Questionable"},
+    "wilson": {"full_name": "Emanuel Wilson", "team": "SEA",
+               "position": "RB", "search_rank": 161,
+               "depth_chart_order": 2},
+    "russell": {"full_name": "Brady Russell", "team": "SEA",
+                "position": "RB", "search_rank": 541,
+                "depth_chart_order": 4},
+}
+_sea_cover = wb.questionable_cover(
+    [{"pid": "charb", "name": "Zach Charbonnet", "pos": "RB",
+      "team": "SEA", "role": "starter", "injury": "Questionable"}],
+    _sea_players,
+    {14: {"charb": {"gp": 1, "off_snp": 40, "rush_att": 20},
+          "wilson": {"gp": 1, "off_snp": 14, "rush_att": 11},
+          "russell": {"gp": 1, "off_snp": 5}}},
+    rostered={"charb", "wilson"}, my_ids={"charb"},
+    team_played={"SEA": {14}})
+check("wire: cover audit flags Russell-shape FA absorber "
+      "add-ineligible, rostered heir eligible",
+      [a["name"] for a in _sea_cover[0]["absorbers"]]
+      == ["Emanuel Wilson", "Brady Russell"]
+      and _sea_cover[0]["absorbers"][0]["add_eligible"]
+      and not _sea_cover[0]["absorbers"][1]["add_eligible"]
+      and _sea_cover[0]["absorbers"][1]["status"] == "fa")
 check("wire: kickoff formatting PT, past kickoff closed, "
       "missing never invented",
       wb.fmt_kickoff(1766264400000, 1766264400000 - 3600000)
@@ -7155,7 +7198,9 @@ check("wire: cover audit wired once in main, header + exact "
       _wire_src.count("questionable_cover(") == 2
       and "=== QUESTIONABLE COVER" in _wire_src
       and "if ruled out and bench does not cover" in _wire_src
-      and "cover already mine" in _wire_src,
+      and "cover already mine" in _wire_src
+      and "no offensive role — not an add" in _wire_src
+      and 'a.get("add_eligible")' in _wire_src,
       f"count={_wire_src.count('questionable_cover(')}")
 
 
