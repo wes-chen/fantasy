@@ -843,6 +843,20 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
     return rows
 
 
+def injury_tag(entry):
+    """' [!STATUS]' from an entry dict's injury field (or a raw
+    status string); healthy/missing -> ''. Every wire-board surface
+    that names a player carries it (2026-12-20): the ranked DROP,
+    the cover-audit ADD/DROP, and the DROP PROTECTION table printed
+    bare names, so a hurt bench player read as healthy depth being
+    cut (Pacheco's ankle invisible Dec 18) and an Out player's
+    volume crater read as a role loss. Mirror of the trade board's
+    [!STATUS]-on-every-line rule."""
+    status = (entry.get("injury") or "") if isinstance(entry, dict) \
+        else (entry or "")
+    return f" [!{status}]" if status else ""
+
+
 def fmt_kickoff(kickoff_ms, now_ms):
     """'kickoff Sun 10:00am PT' / 'kicked off Sun 10:00am PT — add
     window closed' from epoch ms; None/unparseable -> '' (never an
@@ -1064,6 +1078,7 @@ def main():
                     "team": p.get("team"),
                     "name": p.get("full_name")
                     or f"{p.get('team')} {pos}",
+                    "injury": p.get("injury_status") or "",
                     "volumes": [], "trend": "n/a", "protected": False,
                     "lines": [], "weighted_volume": 0})
                 continue
@@ -1165,7 +1180,7 @@ def main():
             motiv = (f" [NFL {c['team']} {w}-{l}"
                      + (f"-{t}" if t else "")
                      + f" {c['motivation']} x{c['motivation_mult']:.2f}]")
-        inj = f" [!{c['injury']}]" if c["injury"] else ""
+        inj = injury_tag(c)
         sched = fmt_dvp_sched(c)
         drop = pick_drop(bench, c["pos"])
         if drop:
@@ -1188,7 +1203,8 @@ def main():
                      f"named only because the bench has no other "
                      f"drop]" if drop.get("insurance") else "")
             drop_txt = (f" DROP {drop['name']} "
-                        f"({drop['pos']},{drop['team']}) "
+                        f"({drop['pos']},{drop['team']})"
+                        f"{injury_tag(drop)} "
                         f"[{fmt_lines(drop['lines'])}]{protect}"
                         f"{insur}{costly}")
         else:
@@ -1221,7 +1237,7 @@ def main():
               + (f" — {kick}" if kick else
                  " — kickoff unknown (no schedule row)"))
         for ab in row["absorbers"]:
-            inj = f" [!{ab['injury']}]" if ab["injury"] else ""
+            inj = injury_tag(ab)
             snaps = (f"{ab['snaps']} snaps last played"
                      if ab["snaps"] is not None else "no played week")
             if ab["status"] == "mine":
@@ -1249,11 +1265,13 @@ def main():
             # Cover already rostered: naming an ADD/DROP anyway
             # (Saylors for Gibbs while Pacheco is mine) is a trap
             # move. FA name prints as fallback only, no drop priced.
-            fallback = (f"; FA fallback {fa_abs[0]['name']} "
+            fallback = (f"; FA fallback {fa_abs[0]['name']}"
+                        f"{injury_tag(fa_abs[0])} "
                         f"{_path_tag(fa_abs[0]['pid'], fa_abs[0]['team'])}"
                         if fa_abs else "")
             print(f"  if ruled out: cover already mine "
-                  f"({mine_absorbers[0]['name']}) — no add "
+                  f"({mine_absorbers[0]['name']}"
+                  f"{injury_tag(mine_absorbers[0])}) — no add "
                   f"needed{fallback}")
         elif fa_abs:
             top_fa = fa_abs[0]
@@ -1275,15 +1293,16 @@ def main():
                     flags += (" [drop is the questionable player "
                               "himself]")
                 print(f"  if ruled out and bench does not cover: "
-                      f"ADD {top_fa['name']} / DROP "
+                      f"ADD {top_fa['name']}{injury_tag(top_fa)}"
+                      f" / DROP "
                       f"{drop['name']} ({drop['pos']},"
-                      f"{drop['team']}){flags} "
+                      f"{drop['team']}){injury_tag(drop)}{flags} "
                       f"{_path_tag(top_fa['pid'], top_fa['team'])}"
                       + (f" — before {kick}" if kick
                          and "kicked off" not in kick else ""))
             else:
                 print(f"  if ruled out and bench does not cover: "
-                      f"ADD {top_fa['name']} "
+                      f"ADD {top_fa['name']}{injury_tag(top_fa)} "
                       f"(bench empty, no drop) "
                       f"{_path_tag(top_fa['pid'], top_fa['team'])}")
         elif row["absorbers"]:
@@ -1326,7 +1345,8 @@ def main():
             if e.get("insurance"):
                 flag += (f" [INSURANCE — cover for "
                          f"{e['insurance']}, not a drop]")
-            print(f"{e['name']} ({e['pos']},{e['team']}) [{e['role']}] "
+            print(f"{e['name']} ({e['pos']},{e['team']})"
+                  f"{injury_tag(e)} [{e['role']}] "
                   f"vol {fmt_volumes(e['volumes'])} "
                   f"trend {e['trend']}{flag}")
 
