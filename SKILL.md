@@ -95,7 +95,11 @@ rostered elsewhere): any weighted volume, or zero volume only as
 next man up (depth-chart order ≤2, the QB2 shape); a zero-volume
 depth-3+ absorber lists as `[no offensive role — not an add]` and
 the line falls back to bench cover, and a zero-volume body already
-mine never suppresses an add as "cover". A Q tag on a player who
+mine never suppresses an add as "cover". Every wire-board name
+carries `[!STATUS]` when hurt (2026-12-20 — ranked DROP, cover
+ADD/DROP, and the DROP PROTECTION table printed bare names, so
+Pacheco's ankle was invisible Dec 18 and a hurt bench read as
+healthy depth being cut; mirror of the trade board rule). A Q tag on a player who
 played a full role last week prints `[STALE TAG? ...]` (freshness
 gate); hurt absorbers are excluded, Questionable absorbers stay
 flagged.
