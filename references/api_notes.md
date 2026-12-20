@@ -454,6 +454,20 @@ full role in his team's latest played week carries
 `[STALE TAG? ... played W.. — tag may be stale]` (rule 2 freshness
 gate) — the contingency still prints, labeled.
 
+## Wire-board injury tags
+
+`injury_tag()` in `bin/wire_board.py` (2026-12-20) renders
+` [!STATUS]` from an entry's Sleeper `injury_status` (healthy or
+missing -> empty) and every wire-board surface that names a player
+uses it: ranked candidate and its DROP, cover-audit absorbers, the
+mine/fallback repeats, the cover ADD/DROP, and the DROP PROTECTION
+table (K/DEF roster entries now carry the injury field too). Before
+this, the drop surfaces printed bare names — Pacheco's ankle was
+invisible in the table Dec 18, a hurt bench player named as DROP
+read as healthy depth being cut, and an Out player's volume crater
+read as a role loss. Mirror of the trade board's
+[!STATUS]-on-every-line rule; tag only, never a veto or rank input.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
