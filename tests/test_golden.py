@@ -7203,6 +7203,24 @@ check("wire: cover audit wired once in main, header + exact "
       and 'a.get("add_eligible")' in _wire_src,
       f"count={_wire_src.count('questionable_cover(')}")
 
+# Injury tags on every wire name (2026-12-20): ranked DROP, cover
+# ADD/DROP, and DROP PROTECTION printed bare names — Pacheco's
+# ankle invisible Dec 18, a hurt bench read as healthy depth cut.
+check("wire: injury_tag hurt/healthy/missing/raw-status",
+      wb.injury_tag({"injury": "Questionable"}) == " [!Questionable]"
+      and wb.injury_tag({"injury": "Out"}) == " [!Out]"
+      and wb.injury_tag({"injury": ""}) == ""
+      and wb.injury_tag({}) == ""
+      and wb.injury_tag("Doubtful") == " [!Doubtful]"
+      and wb.injury_tag(None) == "")
+check("wire: injury_tag wired on drop/cover/table surfaces",
+      _wire_src.count("injury_tag(") == 10
+      and "{injury_tag(drop)}" in _wire_src
+      and "{injury_tag(top_fa)}" in _wire_src
+      and "{injury_tag(e)}" in _wire_src
+      and _wire_src.count('"injury": p.get("injury_status")') == 4,
+      f"count={_wire_src.count('injury_tag(')}")
+
 
 print()
 if failures:
