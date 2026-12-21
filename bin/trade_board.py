@@ -2187,7 +2187,13 @@ def main():
             sides = " | ".join(
                 f"{rid2name.get(int(rid), rid)} gets {', '.join(v)}"
                 for rid, v in sorted(recv.items(), key=lambda x: int(x[0])))
-            print(f"  round {rnd}: {sides}")
+            # 2026-12-21: post-deadline the comps are dead weight on a
+            # waivers-only board (queued Dec 13) — rows suppressed,
+            # header + count kept. The fetch loop itself must NOT be
+            # gated: it also collects recent_drops, which prices every
+            # waiver [CLAIM]/[FA NOW] tag below.
+            if not deadline_passed:
+                print(f"  round {rnd}: {sides}")
             # value check on the deal
             tot = {}
             for pid, rid in adds.items():
@@ -2197,11 +2203,15 @@ def main():
                 v0, v1 = tot[rids[0]], tot[rids[1]]
                 big = max(v0, v1) or 1
                 _g = abs(v0-v1)/big  # noqa: E226 - mirrors printed gap
-                print(f"    value: {v0} vs {v1} "
-                      f"({_g:.0%} gap)")
+                if not deadline_passed:
+                    print(f"    value: {v0} vs {v1} "
+                          f"({_g:.0%} gap)")
                 if _g > calib_gap:
                     calib_gap, calib_desc = _g, sides
-    if not ntrades:
+    if deadline_passed:
+        print(f"  ({ntrades} completed trade(s) this season — market "
+              f"comps suppressed, trade deadline passed; waivers only)")
+    elif not ntrades:
         print("  (no completed trades yet)")
     else:
         print(f"  league calibration: largest accepted gap this season "
@@ -2209,18 +2219,25 @@ def main():
               f"against this market, not a national chart")
     print()
     print("=== MANAGER TRADE PROFILES (G2: mined from this league's deals) ===")
-    try:
-        _profs = fi.trade_profiles(
-            all_trades, ppos,
-            lambda pid: fval.get(str(pid), (0,))[0],
-            {str(k): v for k, v in rid2name.items()})
-        if not _profs:
-            print("  (no completed trades yet — profiles appear after "
-                  "the first deal)")
-        for _rid in sorted(_profs, key=lambda r: -_profs[r]["n_trades"])[:8]:
-            print("  " + fi.profile_line(_profs[_rid]))
-    except Exception as e:  # noqa: BLE001 - never break the board
-        print(f"  (unavailable: {str(e)[:100]})")
+    if deadline_passed:
+        # Same 2026-12-21 stub: who buys/sells what cannot change a
+        # waiver claim once no trade can land.
+        print("  (profiles suppressed — trade deadline passed; "
+              "waivers only)")
+    else:
+        try:
+            _profs = fi.trade_profiles(
+                all_trades, ppos,
+                lambda pid: fval.get(str(pid), (0,))[0],
+                {str(k): v for k, v in rid2name.items()})
+            if not _profs:
+                print("  (no completed trades yet — profiles appear after "
+                      "the first deal)")
+            for _rid in sorted(_profs,
+                               key=lambda r: -_profs[r]["n_trades"])[:8]:
+                print("  " + fi.profile_line(_profs[_rid]))
+        except Exception as e:  # noqa: BLE001 - never break the board
+            print(f"  (unavailable: {str(e)[:100]})")
     print()
 
     # --- team-by-team needs/surplus ---
