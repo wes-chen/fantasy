@@ -26,7 +26,10 @@ user_id `1264143735290081280`.
   warriors 11 as of 2026-11-17) — never hardcode. Posture W1-4 ACQUIRE
   TALENT, W5-8 BALANCED, W9–deadline WIN NOW, past it waivers only.
   Legal through deadline week N, locked N+1 (`proposals_suppressed()`,
-  ADV-FF-14 boundary, same as posture line).
+  ADV-FF-14 boundary, same as posture line). Past it, LEAGUE TRADE
+  HISTORY / MANAGER TRADE PROFILES print one-line stubs (2026-12-21,
+  headers + trade count kept); the transactions loop itself stays
+  ungated — it also collects `recent_drops` for waiver CLAIM tags.
 
 Two fields mislead:
 
