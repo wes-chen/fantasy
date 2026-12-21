@@ -545,6 +545,10 @@ be redundant):
    value-divergence sell-high labels relabel to REGRESSION RISK / hold /
    drop-pool-discount — the signal stays, the dead buy/sell action goes.
    HOLD and WIRE lines are untouched: still actionable post-deadline.
+   LEAGUE TRADE HISTORY and MANAGER TRADE PROFILES likewise stub to one
+   line past the deadline (2026-12-21, headers kept, trade count kept) —
+   market comps cannot change a waiver claim once no trade can land;
+   the transaction fetch still runs, it prices the waiver CLAIM tags.
 9. **Fit-asymmetry veto.** The engine only shows swaps where the incoming
    player cracks his projected starting lineup, and each row names who
    starts and who sits. Equal FantasyCalc value ≠ equal lineup value: a
