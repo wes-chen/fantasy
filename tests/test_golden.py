@@ -4929,7 +4929,8 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
           not _unbanded, f"unbanded: {_unbanded}")
     check(f"{tag}: league calibration line or no-trades (E6)",
           ("league calibration: largest accepted gap this season" in out)
-          or ("no completed trades yet" in out))
+          or ("no completed trades yet" in out)
+          or ("comps suppressed, trade deadline passed" in out))
     # E7: every swap row prints a value range next to the point value
     # (vacuous when a league legitimately has no fits this run).
     _swaps = [ln for ln in out.splitlines()
@@ -5744,6 +5745,8 @@ check("G2: real profiles render frequency + position prefs + net value "
       (_profl and all("buys" in ln and "sells" in ln and "net value" in ln
                       for ln in _profl))
       or any("no completed trades yet" in ln for ln in _G2)
+      or any("profiles suppressed — trade deadline passed" in ln
+             for ln in _G2)
       or any("(unavailable" in ln for ln in _G2),
       f"profiles section: {_G2[:2]}")
 
@@ -6184,6 +6187,33 @@ check("post-deadline offers: wiring gates on deadline_passed, "
       in _src_pd
       and "if onblock_raw:" in _src_pd
       and "MOOT (trade deadline passed" in _src_pd)
+# Post-deadline history/profiles stub (2026-12-21, queued Dec 13): both
+# sections kept printing full market comps + manager profiles on a
+# waivers-only board. Headers stay (Tuesday parser), bodies stub to
+# one line with the trade count. The transaction fetch loop must stay
+# ungated — it also collects recent_drops for waiver CLAIM tags.
+check("post-deadline stub: history/profiles gated, drop fetch ungated",
+      "market \"\n              f\"comps suppressed, trade deadline passed"
+      in _src_pd
+      and "profiles suppressed — trade deadline passed" in _src_pd
+      and _src_pd.count("if not deadline_passed:\n                print(f\"  round")
+      == 1
+      and "for rnd in range(1, 19):" in _src_pd)
+for _lg_h, _o_h in ((SNAPUSA, out_snap), (WW, out_ww)):
+    _w_h = int(re.search(r"NFL Week (\d+)", _o_h).group(1))
+    _d_h = int(re.search(r"trade deadline Week (\d+)", _o_h).group(1))
+    _supp_h = _w_h > _d_h
+    _hist = [ln for ln in _section(
+        _o_h, "=== LEAGUE TRADE HISTORY (market comps) ===") if ln.strip()]
+    _prof = [ln for ln in _section(
+        _o_h, "=== MANAGER TRADE PROFILES (G2") if ln.strip()]
+    check(f"{_lg_h}: history/profiles stub iff past deadline",
+          (len(_hist) == 1 and "comps suppressed" in _hist[0]
+           and len(_prof) == 1 and "profiles suppressed" in _prof[0])
+          if _supp_h else
+          (not any("comps suppressed" in ln for ln in _hist)
+           and not any("profiles suppressed" in ln for ln in _prof)),
+          f"week={_w_h} deadline={_d_h} hist={_hist[:2]} prof={_prof[:2]}")
 check("post-deadline framing: G1/HOLE wiring gated on deadline_passed",
       "REGRESSION RISK (yours, TD luck" in _src_pd
       and "TARGET line(s) suppressed" in _src_pd
