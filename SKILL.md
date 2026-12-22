@@ -102,7 +102,15 @@ Pacheco's ankle was invisible Dec 18 and a hurt bench read as
 healthy depth being cut; mirror of the trade board rule). A Q tag on a player who
 played a full role last week prints `[STALE TAG? ...]` (freshness
 gate); hurt absorbers are excluded, Questionable absorbers stay
-flagged.
+flagged. Insurance adds for healthy starters (2026-12-22,
+Wesley's Dec 19 call): an `=== INSURANCE ADDS ===` section pitches
+the FA handcuff of each healthy QB/RB starter (WR/TE targets
+redistribute — no single heir) when no eligible absorber is already
+mine and the heir is the clear next man up (depth <=2 or >=20 snaps
+last played), ADD/DROP priced and flagged `[INSURANCE ADD]` — pays
+only if the starter sits, never a volume add or rank input. QB
+pitches only in Superflex (1-QB streams QB, never rosters a backup);
+a drop costing more volume than the heir gains is flagged.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
