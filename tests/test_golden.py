@@ -7244,12 +7244,97 @@ check("wire: injury_tag hurt/healthy/missing/raw-status",
       and wb.injury_tag("Doubtful") == " [!Doubtful]"
       and wb.injury_tag(None) == "")
 check("wire: injury_tag wired on drop/cover/table surfaces",
-      _wire_src.count("injury_tag(") == 10
+      _wire_src.count("injury_tag(") == 12
       and "{injury_tag(drop)}" in _wire_src
       and "{injury_tag(top_fa)}" in _wire_src
       and "{injury_tag(e)}" in _wire_src
       and _wire_src.count('"injury": p.get("injury_status")') == 4,
       f"count={_wire_src.count('injury_tag(')}")
+
+
+# Insurance adds for healthy starters (rule 13, 2026-12-22;
+# Wesley Dec 19: pitch even for healthy starters, flagged).
+# Rule 12 needs a Q tag, so a healthy QB/RB starter's FA handcuff
+# was never pitched before the injury.
+_ins_players = {
+    "cook": {"full_name": "James Cook III", "team": "BUF",
+             "position": "RB", "depth_chart_order": 1},
+    "ty": {"full_name": "Ty Johnson", "team": "BUF",
+           "position": "RB", "depth_chart_order": 2},
+    "dak": {"full_name": "Dak Prescott", "team": "DAL",
+            "position": "QB", "depth_chart_order": 1},
+    "milton": {"full_name": "Joe Milton III", "team": "DAL",
+               "position": "QB", "depth_chart_order": 2},
+    "wr1": {"full_name": "Healthy WR", "team": "DAL",
+            "position": "WR", "depth_chart_order": 1},
+    "wr2": {"full_name": "WR Heir", "team": "DAL",
+            "position": "WR", "depth_chart_order": 2},
+}
+_ins_stats = {15: {"cook": {"gp": 1, "off_snp": 40, "rush_att": 15},
+                   "ty": {"gp": 1, "off_snp": 17, "rush_att": 2},
+                   "dak": {"gp": 1, "off_snp": 60, "pass_att": 30},
+                   "wr1": {"gp": 1, "off_snp": 55, "rec_tgt": 8},
+                   "wr2": {"gp": 1, "off_snp": 30, "rec_tgt": 3}}}
+_ins_roster = [
+    {"pid": "cook", "name": "James Cook III", "pos": "RB",
+     "team": "BUF", "role": "starter", "injury": ""},
+    {"pid": "dak", "name": "Dak Prescott", "pos": "QB",
+     "team": "DAL", "role": "starter", "injury": ""},
+    {"pid": "wr1", "name": "Healthy WR", "pos": "WR",
+     "team": "DAL", "role": "starter", "injury": ""}]
+_ins = wb.healthy_insurance(_ins_roster, _ins_players, _ins_stats,
+                            rostered={"cook", "dak", "wr1"},
+                            my_ids={"cook", "dak", "wr1"})
+check("wire: healthy QB/RB starters pitch FA heir, WR never "
+      "(targets redistribute, no single heir)",
+      [(r["name"], r["heir"]["name"]) for r in _ins]
+      == [("James Cook III", "Ty Johnson"),
+          ("Dak Prescott", "Joe Milton III")])
+check("wire: 1-QB league suppresses QB insurance (stream-QB "
+      "standing call), RB pitch stays",
+      [r["name"] for r in wb.healthy_insurance(
+          _ins_roster, _ins_players, _ins_stats,
+          rostered={"cook", "dak", "wr1"},
+          my_ids={"cook", "dak", "wr1"}, qb=False)]
+      == ["James Cook III"])
+# Already insured / Q starter (rule 12 owns it) / bench / rostered
+# heir: no pitch.
+check("wire: insurance pitch suppressed when heir mine, starter "
+      "Q, starter benched, or heir rostered elsewhere",
+      wb.healthy_insurance(
+          _ins_roster[:1], _ins_players, _ins_stats,
+          rostered={"cook", "ty"}, my_ids={"cook", "ty"}) == []
+      and wb.healthy_insurance(
+          [dict(_ins_roster[0], injury="Questionable")],
+          _ins_players, _ins_stats,
+          rostered={"cook"}, my_ids={"cook"}) == []
+      and wb.healthy_insurance(
+          [dict(_ins_roster[0], role="bench")],
+          _ins_players, _ins_stats,
+          rostered={"cook"}, my_ids={"cook"}) == []
+      and wb.healthy_insurance(
+          _ins_roster[:1], _ins_players, _ins_stats,
+          rostered={"cook", "ty"}, my_ids={"cook"}) == [])
+# Heir floor: depth-4 zero-volume body is not insurance; a
+# depth-3 heir with a real snap role is (Pacheco shape).
+check("wire: insurance heir floor — depth-4 zero-volume no, "
+      "depth-3 with 28 snaps yes, depth-2 QB2 yes",
+      not wb.insurance_heir({"add_eligible": False, "depth": 4,
+                             "snaps": 5})
+      and not wb.insurance_heir({"add_eligible": True, "depth": 3,
+                                 "snaps": 8})
+      and wb.insurance_heir({"add_eligible": True, "depth": 3,
+                             "snaps": 28})
+      and wb.insurance_heir({"add_eligible": True, "depth": 2,
+                             "snaps": None}))
+check("wire: insurance adds wired once in main, header + flag + "
+      "drop-cost guard print",
+      _wire_src.count("healthy_insurance(") == 2
+      and "=== INSURANCE ADDS" in _wire_src
+      and "[INSURANCE ADD]" in _wire_src
+      and "DROP COSTS MORE VOLUME THAN HEIR" in _wire_src
+      and '"SUPER_FLEX" in' in _wire_src,
+      f"count={_wire_src.count('healthy_insurance(')}")
 
 
 print()
