@@ -471,6 +471,35 @@ read as healthy depth being cut, and an Out player's volume crater
 read as a role loss. Mirror of the trade board's
 [!STATUS]-on-every-line rule; tag only, never a veto or rank input.
 
+## Wire-board insurance adds (healthy starters)
+
+`healthy_insurance()` in `bin/wire_board.py` (2026-12-22, rule 13;
+Wesley 2026-12-19: pitch insurance adds even for healthy starters,
+flagged): rule 12 needs a Questionable tag, so a healthy starter's
+free-agent handcuff was never pitched before the injury — after it,
+the opponent claims him first. For each healthy QB/RB starter
+(WR/TE absences redistribute targets, no single heir), when no
+eligible same-team absorber is already mine and the clear next man
+up is a free agent, `=== INSURANCE ADDS ===` pitches ADD heir /
+DROP priced bench (`pick_drop`, rising/insurance flags carried),
+flagged `[INSURANCE ADD] ... pays only if the starter sits` with
+the shared acquisition tag and kickoff — never a rank input, never
+reads as a volume add. Heir floor (`insurance_heir()`):
+add-eligible (rule 12 floor) AND depth-chart order <= 2 or >= 20
+snaps last played (depth order alone misranks Pacheco-shape heirs,
+depth 3 with a real role). QB pitches fire only in Superflex
+(`SUPER_FLEX` in league `roster_positions`): in 1-QB weekend
+warriors Wesley streams QB and never rosters a backup (2026-10-02),
+so the first live run's Case Keenum pitch there was a trap. A drop
+whose weighted volume exceeds the heir's carries `[DROP COSTS MORE
+VOLUME THAN HEIR GAINS — only if the bench spot is dead]` (same
+live run priced dropping CeeDee Lamb for zero-volume heirs).
+Absorber ranking is shared with rule 12 via `_absorbers()` so the
+two audits never name different heirs. Live Dec 22: snapusa no
+pitch (healthy QB heirs rostered/not clear, RB starters Q -> rule
+12); WW three RB pitches (Brooks/Ty Johnson/Emmett Johnson), QB
+pitch suppressed.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
