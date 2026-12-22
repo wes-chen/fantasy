@@ -136,6 +136,18 @@ Ranking rules, from the season's waiver lessons:
      2 snaps is RB3 — volume alone names the wrong heir), hurt
      absorbers excluded, a Q tag on a player who played a full
      role last week prints as possibly stale (rule 2 gate).
+ 13. Insurance adds for healthy starters (2026-12-19, Wesley's
+     call: pitch them even for healthy starters, flagged): rule 12
+     only fires on Questionable/Doubtful, so a healthy QB/RB
+     starter's free-agent handcuff was never pitched before the
+     injury — and after it, the opponent claims him first (Dec 13
+     shape). For each healthy QB/RB starter (WR/TE targets
+     redistribute, no single heir), if no eligible same-team
+     absorber is already mine and the clear next man up (depth
+     <=2, or >=20 snaps last played — depth order alone misranks
+     Pacheco-shape heirs) is a free agent, pitch ADD heir / DROP
+     priced bench, flagged [INSURANCE ADD] so it never reads as a
+     volume add: it pays only if the starter sits.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -757,6 +769,112 @@ def cover_add_eligible(absorber):
     return depth is not None and depth <= 2
 
 
+def _absorbers(entry, players, weekly_stats, rostered, my_ids):
+    """Same-team/same-position absorbers for a roster entry, ranked
+    latest played snaps, then weighted volume, then depth order
+    (rule 12 ranking; shared by the rule 13 insurance pitch so the
+    two audits can never name different heirs). Hurt absorbers
+    excluded; Questionable kept, flagged by injury field. Signal
+    floor: snaps, volume, or a depth-chart slot."""
+    pos, team = entry.get("pos"), entry.get("team")
+    absorbers = []
+    for pid, p in (players or {}).items():
+        pid = str(pid)
+        if pid == str(entry.get("pid")):
+            continue
+        if p.get("team") != team or p.get("position") != pos:
+            continue
+        if (p.get("injury_status") or "") in HURT:
+            continue
+        lines = build_lines(pid, weekly_stats, pos)
+        wv = weighted_volume([vol for _, _, vol in lines])
+        snaps = None
+        for wk in sorted(weekly_stats or {}, reverse=True):
+            st = (weekly_stats[wk] or {}).get(pid) or {}
+            if st.get("gp"):
+                snaps = st.get("off_snp") or 0
+                break
+        depth = p.get("depth_chart_order")
+        if not snaps and wv <= 0 and not depth:
+            continue  # no role signal at all
+        absorber = {
+            "pid": pid, "name": p.get("full_name") or pid,
+            "pos": pos, "team": team,
+            "injury": p.get("injury_status") or "",
+            "status": ("mine" if pid in my_ids else
+                       "rostered" if pid in rostered else "fa"),
+            "snaps": snaps, "weighted_volume": wv,
+            "lines": lines, "depth": depth,
+        }
+        absorber["add_eligible"] = cover_add_eligible(absorber)
+        absorbers.append(absorber)
+    absorbers.sort(key=lambda a: (-(a["snaps"] or 0),
+                                  -a["weighted_volume"],
+                                  a["depth"] or 99, a["name"]))
+    return absorbers
+
+
+# Insurance adds (rule 13): healthy QB/RB starters only — a WR/TE
+# absence redistributes targets, it does not crown one heir.
+INSURANCE_ADD_POSITIONS = ("QB", "RB")
+INSURANCE_HEIR_SNAPS = 20
+
+
+def insurance_heir(absorber):
+    """True when an absorber is the clear next man up worth an
+    insurance pitch: add-eligible (rule 12 floor) AND depth-chart
+    order <=2 or a real snap role last played (>=20 snaps — depth
+    order alone misranks Pacheco-shape heirs, depth 3 behind a
+    depth-1 name with no role). A depth-3+ committee body with
+    neither is not insurance, he is a roster clog."""
+    if not absorber.get("add_eligible"):
+        return False
+    depth = absorber.get("depth")
+    return ((depth is not None and depth <= 2)
+            or (absorber.get("snaps") or 0) >= INSURANCE_HEIR_SNAPS)
+
+
+def healthy_insurance(roster_table, players, weekly_stats, rostered,
+                      my_ids, qb=True):
+    """Rule 13 pitch rows: healthy QB/RB starters whose clear heir
+    is a free agent and no eligible absorber is already mine
+    (already insured = no pitch; Q/Doubtful starters belong to
+    rule 12, Out/IR to the beneficiary boost). One row per
+    starter, heir deduped. Pitch only — the caller prices the
+    drop and flags it [INSURANCE ADD]; ranking is untouched.
+    qb=False suppresses QB pitches: in a 1-QB league Wesley
+    streams QB and never rosters a backup (2026-10-02 standing
+    call), so a QB2 handcuff pitch there is a trap; Superflex
+    QB insurance is the live case."""
+    rostered = {str(p) for p in (rostered or ())}
+    my_ids = {str(p) for p in (my_ids or ())}
+    rows, pitched = [], set()
+    for e in roster_table or []:
+        if e.get("role") != "starter":
+            continue
+        if (e.get("injury") or ""):
+            continue  # Q/D -> rule 12; Out/IR -> beneficiary
+        pos, team = e.get("pos"), e.get("team")
+        if pos not in INSURANCE_ADD_POSITIONS or not team:
+            continue
+        if pos == "QB" and not qb:
+            continue
+        absorbers = _absorbers(e, players, weekly_stats,
+                               rostered, my_ids)
+        if any(a["status"] == "mine" and a.get("add_eligible")
+               for a in absorbers):
+            continue  # cover already rostered
+        heir = next((a for a in absorbers
+                     if a["status"] == "fa"
+                     and insurance_heir(a)), None)
+        if heir is None or heir["pid"] in pitched:
+            continue
+        pitched.add(heir["pid"])
+        rows.append({"pid": str(e.get("pid")), "name": e.get("name"),
+                     "pos": pos, "team": team, "heir": heir})
+    return rows
+
+
 def questionable_cover(roster_table, players, weekly_stats, rostered,
                        my_ids, team_played=None):
     """Rule 12 audit rows for Wesley's Questionable/Doubtful roster
@@ -802,40 +920,8 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
             if not fresh and note:
                 stale_note = note.replace("— no boost",
                                           "— tag may be stale")
-        absorbers = []
-        for pid, p in (players or {}).items():
-            pid = str(pid)
-            if pid == str(e.get("pid")):
-                continue
-            if p.get("team") != team or p.get("position") != pos:
-                continue
-            if (p.get("injury_status") or "") in HURT:
-                continue
-            lines = build_lines(pid, weekly_stats, pos)
-            wv = weighted_volume([vol for _, _, vol in lines])
-            snaps = None
-            for wk in sorted(weekly_stats or {}, reverse=True):
-                s = (weekly_stats[wk] or {}).get(pid) or {}
-                if s.get("gp"):
-                    snaps = s.get("off_snp") or 0
-                    break
-            depth = p.get("depth_chart_order")
-            if not snaps and wv <= 0 and not depth:
-                continue  # no role signal at all
-            absorber = {
-                "pid": pid, "name": p.get("full_name") or pid,
-                "pos": pos, "team": team,
-                "injury": p.get("injury_status") or "",
-                "status": ("mine" if pid in my_ids else
-                           "rostered" if pid in rostered else "fa"),
-                "snaps": snaps, "weighted_volume": wv,
-                "lines": lines, "depth": depth,
-            }
-            absorber["add_eligible"] = cover_add_eligible(absorber)
-            absorbers.append(absorber)
-        absorbers.sort(key=lambda a: (-(a["snaps"] or 0),
-                                      -a["weighted_volume"],
-                                      a["depth"] or 99, a["name"]))
+        absorbers = _absorbers(e, players, weekly_stats,
+                               rostered, my_ids)
         rows.append({"pid": str(e.get("pid")), "name": e.get("name"),
                      "pos": pos, "team": team, "role": e.get("role"),
                      "injury": e["injury"], "stale_note": stale_note,
@@ -1312,6 +1398,57 @@ def main():
         else:
             print("  if ruled out: no same-team/position absorber "
                   "with a role signal — bench cover only")
+
+    # Rule 13: insurance adds for healthy QB/RB starters — the
+    # handcuff pitch rule 12 cannot make (it needs a Q tag), priced
+    # and flagged so it never reads as a volume add.
+    insurance = healthy_insurance(
+        roster_table, players, weekly_stats, rostered, my_ids,
+        qb="SUPER_FLEX" in (league.get("roster_positions") or []))
+    print()
+    print("=== INSURANCE ADDS — healthy QB/RB starters, FA "
+          "handcuff pitch (pays only if the starter sits) ===")
+    if not insurance:
+        print("(no healthy QB/RB starter with an unrostered "
+              "clear heir — already insured or heir rostered "
+              "elsewhere)")
+    for row in insurance:
+        heir = row["heir"]
+        kick = fmt_kickoff(
+            kickoffs.get(NFLVERSE_TEAM.get(row["team"],
+                                           row["team"])), now_ms)
+        snaps = (f"{heir['snaps']} snaps last played"
+                 if heir["snaps"] is not None else "no played week")
+        drop = pick_drop(bench, row["pos"])
+        if drop:
+            flags = ""
+            if drop.get("protected"):
+                flags += (f" [RISING VOLUME — bar raised: "
+                          f"{fmt_volumes(drop.get('volumes') or [])}]")
+            if drop.get("insurance"):
+                flags += (f" [INSURANCE — cover for "
+                          f"{drop['insurance']}]")
+            # WW live case Dec 22: every pitch priced dropping
+            # CeeDee Lamb (bench, vol cratered) for a zero-volume
+            # heir — name that cost, never pitch it clean.
+            if (drop["weighted_volume"]
+                    * POS_SCALE.get(drop["pos"], 1.0)
+                    > heir["weighted_volume"]
+                    * POS_SCALE.get(heir["pos"], 1.0)):
+                flags += (" [DROP COSTS MORE VOLUME THAN HEIR "
+                          "GAINS — only if the bench spot is dead]")
+            drop_txt = (f" / DROP {drop['name']} "
+                        f"({drop['pos']},{drop['team']})"
+                        f"{injury_tag(drop)}{flags}")
+        else:
+            drop_txt = " (bench empty, no drop)"
+        print(f"[INSURANCE ADD] {row['name']} ({row['pos']},"
+              f"{row['team']}) healthy — ADD {heir['name']} "
+              f"({heir['pos']},{heir['team']}){injury_tag(heir)} "
+              f"{snaps}, wvol {heir['weighted_volume']:.1f} "
+              f"[{fmt_lines(heir['lines'])}]{drop_txt} "
+              f"{_path_tag(heir['pid'], heir['team'])}"
+              + (f" — {kick}" if kick else ""))
 
     # Rule 9, other direction: crowd names the engine top-10 doesn't
     # carry. Printed, never ranked in — chat prices whether it's a
