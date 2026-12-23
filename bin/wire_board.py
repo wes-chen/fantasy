@@ -82,6 +82,22 @@ Ranking rules, from the season's waiver lessons:
      rule 8 never saw the contingency. A backup who did not absorb
      touches, a stale Questionable starter, or a hurt backup earns
      no insurance.
+     Contingent bench (2026-12-23, Bigsby lesson): the same heir
+     shape behind an injured starter on ANOTHER roster is not
+     insurance (no slot of Wesley's strands), but he is a live
+     option — Dec 23 every snapusa ADD named Tank Bigsby (5 tch
+     W15, heir to Saquon Barkley [!Out], Thu kickoff) as the DROP
+     with only a rising-volume flag, pricing him as dead bench
+     the morning his contingency could make him a playoff starter.
+     A fresh beneficiary who absorbed the role (>= 4 touches,
+     QB-scaled, not hurt) carries a raised drop bar instead of
+     exclusion: drop score x CONTINGENT_MULT, combined with the
+     trend multiplier capped at x1.5 (rising volume and the
+     contingency are the same evidence — the role absorbed because
+     the starter is out — so they never stack to x2.25), flagged
+     [CONTINGENT — heir to ...] on every drop surface. Still
+     droppable when clearly cheapest; the flag prices what
+     dropping before the starter's status resolves destroys.
   9. Consensus sentiment (2026-12-14, Wesley's call): crowd waiver
      sentiment (r/fantasyfootball threads + consensus columns) prints
      WITH the rankings as a tiebreaker and disagreement flag, NEVER
@@ -672,6 +688,13 @@ SAME_POS_DISCOUNT = 2 / 3
 # the role in his latest played week — same real-role floor as the
 # rising bar, QB attempt volume scaled by POS_SCALE.
 INSURANCE_MIN_LATEST = 4
+# Contingent bench (rule 8, 2026-12-23): heir to an injured starter
+# on another roster — raised bar, not exclusion (no slot of
+# Wesley's strands). Same x1.5 as rising, and the two combine
+# capped at x1.5 in _drop_score: the rising volume IS the absorbed
+# contingency, one piece of evidence, never x2.25. The cap also
+# keeps the same-position bound exact (x1.5 * x2/3 = x1.0).
+CONTINGENT_MULT = 1.5
 
 
 def volume_trend(volumes, pos=None):
@@ -716,20 +739,21 @@ def annotate_drop_protection(entry):
     return entry
 
 
-def insurance_label(entry, players, my_ids, weekly_stats,
-                    team_played=None):
-    """Label of Wesley's own injured starter this bench entry covers,
-    or None (rule 8 insurance exception). All four must hold: the
-    fresh beneficiary (rule 2 freshness gate) of an injured starter
-    ahead of him; that starter is on Wesley's roster (my_ids); the
-    backup absorbed a real role in his latest played week
-    (>= INSURANCE_MIN_LATEST touches, QB-scaled); the backup himself
-    is not hurt (a hurt cover covers nothing). Entry needs pid/pos/
-    volumes (annotate_drop_protection output); injury optional."""
+def _absorbed_heir_detail(entry, players, weekly_stats,
+                          team_played=None):
+    """beneficiary_detail for a bench entry who actually absorbed
+    the injured starter's role, or None: fresh beneficiary (rule 2
+    freshness gate — a stale Questionable starter earns nothing),
+    latest played volume >= INSURANCE_MIN_LATEST touches
+    (QB-scaled), and the backup himself not hurt (a hurt cover
+    covers nothing). Shared by insurance_label (starter mine:
+    exclusion) and contingent_label (starter elsewhere: raised
+    bar) so the two can never disagree on who an heir is. Entry
+    needs pid/pos/volumes (annotate_drop_protection output)."""
     if (entry.get("injury") or "") in HURT:
         return None
     detail = beneficiary_detail(entry.get("pid"), players)
-    if not detail or detail["starter_id"] not in my_ids:
+    if not detail:
         return None
     fresh, _note = beneficiary_freshness(
         detail, weekly_stats, entry.get("pos"),
@@ -742,7 +766,52 @@ def insurance_label(entry, players, my_ids, weekly_stats,
                  / POS_SCALE.get(entry.get("pos"), 1.0))
     if latest < threshold:
         return None
+    return detail
+
+
+def insurance_label(entry, players, my_ids, weekly_stats,
+                    team_played=None):
+    """Label of Wesley's own injured starter this bench entry covers,
+    or None (rule 8 insurance exception): an absorbed heir (see
+    _absorbed_heir_detail) whose injured starter is on Wesley's
+    roster (my_ids). Dropping him strands that starter slot."""
+    detail = _absorbed_heir_detail(entry, players, weekly_stats,
+                                   team_played=team_played)
+    if not detail or detail["starter_id"] not in my_ids:
+        return None
     return detail["label"]
+
+
+def contingent_label(entry, players, my_ids, weekly_stats,
+                     team_played=None):
+    """Label of the injured starter on ANOTHER roster this bench
+    entry is heir to, or None (rule 8 contingent bench,
+    2026-12-23 Bigsby lesson): an absorbed heir whose starter is
+    not Wesley's. No slot strands if he is dropped, so he stays
+    droppable — but his bench value is an option on that starter's
+    status, which last-3 volume alone prices as dead weight
+    (Bigsby 2->5 was the named DROP for every Dec 23 snapusa ADD
+    the morning Barkley [!Out] could make him a Thu starter).
+    _drop_score raises his bar xCONTINGENT_MULT (capped with the
+    trend multiplier) and every drop surface flags him."""
+    detail = _absorbed_heir_detail(entry, players, weekly_stats,
+                                   team_played=team_played)
+    if not detail or detail["starter_id"] in my_ids:
+        return None
+    return detail["label"]
+
+
+def fmt_contingent(entry):
+    """' [CONTINGENT — heir to <starter>; bar raised, value tied
+    to his status]' for a contingent bench entry, else ''. Every
+    surface that names a DROP carries it (ranked lines, cover
+    ADD/DROP, insurance ADD/DROP, DROP PROTECTION table), mirror
+    of the rising-volume flag."""
+    label = (entry or {}).get("contingent")
+    if not label:
+        return ""
+    return (f" [CONTINGENT — heir to {label}; bar raised, "
+            f"value tied to his status]")
 
 
 # Questionable-cover audit (rule 12): Wesley's own Q/Doubtful
@@ -964,9 +1033,18 @@ def fmt_kickoff(kickoff_ms, now_ms):
 
 def _drop_score(b):
     """Trend+level drop ranking, lowest drops first. Entries without
-    trend annotation (legacy/test dicts) read flat/unprotected."""
+    trend annotation (legacy/test dicts) read flat/unprotected.
+    A contingent heir (b['contingent'], rule 8) carries
+    xCONTINGENT_MULT, combined with the trend multiplier capped at
+    x1.5: rising+contingent is one piece of evidence (the role
+    absorbed because the starter is out), never x2.25; falling+
+    contingent nets x1.05 (volume shrinking despite the absence is
+    still a role being lost, the option only partly offsets it)."""
+    mult = TREND_MULT.get(b.get("trend"), 1.0)
+    if b.get("contingent"):
+        mult = min(mult * CONTINGENT_MULT, CONTINGENT_MULT)
     return (b["weighted_volume"] * POS_SCALE.get(b.get("pos"), 1.0)
-            * TREND_MULT.get(b.get("trend"), 1.0))
+            * mult)
 
 
 def pick_drop(bench, pos):
@@ -1188,6 +1266,15 @@ def main():
                     team_played=team_played.get(p.get("team"),
                                                 set()))
                 if role == "bench" else None)
+            # Contingent bench (rule 8): heir to another roster's
+            # injured starter — raised drop bar + flag, bench only
+            # (a starter's contingency is not a drop question).
+            entry["contingent"] = (
+                contingent_label(
+                    entry, players, my_ids, weekly_stats,
+                    team_played=team_played.get(p.get("team"),
+                                                set()))
+                if role == "bench" else None)
             roster_table.append(entry)
             if role == "bench":
                 bench.append(entry)
@@ -1292,7 +1379,7 @@ def main():
                         f"({drop['pos']},{drop['team']})"
                         f"{injury_tag(drop)} "
                         f"[{fmt_lines(drop['lines'])}]{protect}"
-                        f"{insur}{costly}")
+                        f"{insur}{fmt_contingent(drop)}{costly}")
         else:
             drop_txt = " DROP (bench empty)"
         print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
@@ -1375,6 +1462,7 @@ def main():
                 if drop.get("insurance"):
                     flags += (f" [INSURANCE — cover for "
                               f"{drop['insurance']}]")
+                flags += fmt_contingent(drop)
                 if str(drop.get("pid")) == row["pid"]:
                     flags += (" [drop is the questionable player "
                               "himself]")
@@ -1428,6 +1516,7 @@ def main():
             if drop.get("insurance"):
                 flags += (f" [INSURANCE — cover for "
                           f"{drop['insurance']}]")
+            flags += fmt_contingent(drop)
             # WW live case Dec 22: every pitch priced dropping
             # CeeDee Lamb (bench, vol cratered) for a zero-volume
             # heir — name that cost, never pitch it clean.
@@ -1471,8 +1560,9 @@ def main():
     if roster_table:
         print()
         print("=== DROP PROTECTION — my roster (last-3 volume trend; "
-              "rising = bar raised x1.5, still droppable; insurance "
-              "cover for my injured starter is not a drop) ===")
+              "rising/contingent heir = bar raised x1.5, still "
+              "droppable; insurance cover for my injured starter "
+              "is not a drop) ===")
         role_order = {"bench": 0, "starter": 1, "IR": 2}
         for e in sorted(roster_table,
                         key=lambda e: (role_order.get(e["role"], 3),
@@ -1482,6 +1572,7 @@ def main():
             if e.get("insurance"):
                 flag += (f" [INSURANCE — cover for "
                          f"{e['insurance']}, not a drop]")
+            flag += fmt_contingent(e)
             print(f"{e['name']} ({e['pos']},{e['team']})"
                   f"{injury_tag(e)} [{e['role']}] "
                   f"vol {fmt_volumes(e['volumes'])} "
