@@ -395,6 +395,26 @@ case: Pacheco (16 touches W14, trend flat off one played week) was
 the named DROP for the #1 wire add Dec 15-16 while Gibbs was Out —
 rising-volume protection cannot see a one-week contingency.
 
+## Wire-board contingent bench
+
+`contingent_label()` in `bin/wire_board.py` (2026-12-23): the same
+absorbed-heir shape (shared `_absorbed_heir_detail()` — fresh
+beneficiary, latest played volume >= 4 touches QB-scaled, backup
+not hurt) behind an injured starter on another roster. No slot of
+Wesley's strands, so no exclusion: `_drop_score()` multiplies by
+`CONTINGENT_MULT` x1.5, combined with the trend multiplier capped
+at x1.5 (rising+contingent is one piece of evidence — the role
+absorbed because the starter is out — never x2.25; falling+
+contingent nets x1.05), and `fmt_contingent()` flags
+`[CONTINGENT — heir to <starter>; bar raised, value tied to his
+status]` on the ranked DROP, cover ADD/DROP, insurance ADD/DROP,
+and DROP PROTECTION table. Live case: Dec 23 every snapusa ADD
+named Tank Bigsby (2->5 tch, heir to Saquon Barkley [!Out], Thu
+kickoff) as the DROP with only a rising flag; Dotson (London
+[!Out]) and Ewers (Lawrence [!Out]) flagged the same run, Brian
+Robinson Jr. correctly not (Bijan Questionable but played a full
+role — stale tag, freshness gate).
+
 ## Trade-board insurance mirror + full clog ranking
 
 `insurance_cover()` in `bin/trade_board.py` (2026-12-17) mirrors the
