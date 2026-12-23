@@ -6843,6 +6843,59 @@ check("wire: insurance cover leaves drop pool while bench remains",
 check("wire: insurance still named as the whole bench (flagged)",
       wb.pick_drop([_pacheco], "RB")["name"] == "Isiah Pacheco"
       and wb.pick_drop([_pacheco], "RB")["insurance"])
+# Contingent bench (2026-12-23 Bigsby lesson): heir to an injured
+# starter on ANOTHER roster is a live option, not dead bench — every
+# Dec 23 snapusa ADD named Tank Bigsby (heir to Barkley [!Out], Thu
+# kickoff) as the DROP with only a rising flag. Raised bar x1.5,
+# never exclusion, never stacked with rising (same evidence).
+_bigsby = wb.annotate_drop_protection(
+    {"pid": "10", "name": "Tank Bigsby", "pos": "RB", "team": "DET",
+     "lines": [(14, 0.5, 2), (15, 1.3, 5)],
+     "played_volumes": [2, 5],
+     "weighted_volume": wb.weighted_volume([2, 5, 0])})
+check("wire: contingent labels heir to another roster's starter",
+      wb.contingent_label(_bigsby, _ins_players, {"10"},
+                          {15: {}}, team_played={14, 15})
+      == "Jahmyr Gibbs [!Out]"
+      and wb.insurance_label(_bigsby, _ins_players, {"10"},
+                             {15: {}}, team_played={14, 15}) is None)
+check("wire: my own starter's heir is insurance, not contingent",
+      wb.contingent_label(_bigsby, _ins_players, {"10", "11"},
+                          {15: {}}, team_played={14, 15}) is None)
+check("wire: stale Q / cold / hurt backup earns no contingent",
+      wb.contingent_label(
+          _bigsby, _q_ins_players, {"10"},
+          {14: {"11": {"gp": 1, "rush_att": 20, "rec_tgt": 2}}},
+          team_played={14}) is None
+      and wb.contingent_label(_cold_backup, _ins_players, {"10"},
+                              {14: {}}, team_played={14}) is None
+      and wb.contingent_label(_hurt_backup, _ins_players, {"10"},
+                              {14: {}}, team_played={14}) is None)
+_flat_cont = dict(_flat_eq, contingent="Starter [!Out]")
+check("wire: comparable flat drops before contingent (x1.5 bar)",
+      wb.pick_drop([_flat_cont, _flat_eq], "WR")["name"] == "FlatEq"
+      and wb.CONTINGENT_MULT == 1.5)
+_rise_cont = dict(_rise_eq, contingent="Starter [!Out]")
+check("wire: rising+contingent caps at x1.5, never stacks x2.25",
+      abs(wb._drop_score(_rise_cont) - 15.0) < 1e-9
+      and abs(wb._drop_score(dict(_fader, contingent="S [!Out]"))
+              - _fader["weighted_volume"] * 0.7 * 1.5) < 1e-9)
+check("wire: contingent still named when clearly cheapest (flagged)",
+      wb.pick_drop([dict(_rise_weak, contingent="S [!Out]"),
+                    _flat_strong], "WR")["name"] == "RiseWeak"
+      and "CONTINGENT" in wb.fmt_contingent(
+          {"contingent": "Saquon Barkley [!Out]"})
+      and wb.fmt_contingent({}) == ""
+      and wb.fmt_contingent(None) == "")
+_wire_src_cont = open(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "bin",
+    "wire_board.py")).read()
+check("wire: contingent wired on bench + all drop surfaces",
+      _wire_src_cont.count("contingent_label(") == 2
+      and _wire_src_cont.count("fmt_contingent(") == 5
+      and 'entry["contingent"]' in _wire_src_cont,
+      f"label={_wire_src_cont.count('contingent_label(')} "
+      f"fmt={_wire_src_cont.count('fmt_contingent(')}")
 # Trend + level, not points: equal weighted volume, falling drops first
 # even with the bigger last score.
 _fall_pts = wb.annotate_drop_protection(
