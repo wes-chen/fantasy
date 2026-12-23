@@ -51,6 +51,15 @@ DROP PROTECTION table; as the whole bench he is named with the flag;
 stale-Q starter, cold backup, or hurt backup earns no insurance —
 Pacheco was the named DROP for the #1 add Dec 15-16 while Gibbs was
 Out, trend flat off one played week so rising protection missed it);
+contingent bench (2026-12-23 Bigsby lesson — the same absorbed-heir
+shape behind an injured starter on ANOTHER roster is a live option,
+not dead bench: every Dec 23 snapusa ADD named Tank Bigsby, heir to
+Barkley [!Out] with a Thu kickoff, as the DROP): raised drop bar
+x1.5 instead of exclusion, combined with the trend multiplier capped
+at x1.5 (rising volume and the contingency are the same evidence,
+never x2.25), flagged `[CONTINGENT — heir to ...]` on every drop
+surface and the DROP PROTECTION table; still droppable when clearly
+cheapest, but never priced as if the option did not exist);
 [FA NOW]/[CLAIM] tags reuse trade_board's
 acquisition model; candidates build from the full stats feed first.
 NFL-motivation proxy (2026-12-13 tanking rule, record through last
