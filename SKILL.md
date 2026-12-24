@@ -351,7 +351,19 @@ the role last game, tagged `[insurance: cover for ...]`; G6 depth
 order, ahead-out's HURT-only gate, and the role shield's 2-game floor
 all missed Pacheco behind Questionable Gibbs, so this board named
 him the lone DROP CANDIDATE the day after the wire board protected
-him), rising-usage players, last-game-role players (see
+him), contingent bench (2026-12-24 mirror of wire rule 8 contingent
+— absorbed heir to an injured starter on another roster, tagged
+`[contingent: heir to ...]`; priced heirs stay droppable behind a
+x1.5 raised bar in the drop pool and clog contingent value, flagged
+`[CONTINGENT — heir to ...]` on every DROP surface, but an unpriced
+(val 0) heir is excluded like insurance — x1.5 x 0 prices nothing
+and unpriced is not droppable; Dec 24 this board named Tank Bigsby
+(FC 0) the bare DROP for every suggested move the day after the wire
+board priced him as an option on Barkley; the stale-Q gate still
+read Barkley Questionable + 13 touches W15 as job-back, so Bigsby
+himself stayed unflagged that day — a Q starter's practice DNPs are
+news-layer, absence of the tag is not proof the option is dead),
+rising-usage players, last-game-role players (see
 G1 above), held players (see PROTECTED HOLDS above), this-week starters
 (a bench player filling a slot this week because a ROS starter is on bye
 or hurt — the Dec 1 Ty Johnson case), and unpriced players (K/DEF,
