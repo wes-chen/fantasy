@@ -1860,6 +1860,113 @@ check("clog audit prints the full ranking (a DROP CANDIDATE below "
       "for _r in _ranked:" in _src
       and "for _r in _ranked[:6]:" not in _src)
 
+# Contingent bench mirror (2026-12-24, Bigsby/Barkley on THIS board):
+# the Dec 23 wire fix priced Bigsby as an option on Barkley, but the
+# trade board still named him the bare DROP for every suggested move
+# Dec 24 at FC val 0, clog contingent 0.0 untagged. Absorbed heir to
+# another roster's injured starter: priced -> x1.5 raised bar + flag,
+# still droppable; unpriced (val<=0) -> excluded like insurance,
+# because x1.5 x 0 prices nothing and unpriced is not droppable.
+_CONT_PLAYERS = {
+    "30": {"full_name": "Tank Bigsby", "team": "PHI",
+           "position": "RB", "search_rank": 147},
+    "31": {"full_name": "Saquon Barkley", "team": "PHI",
+           "position": "RB", "search_rank": 10,
+           "injury_status": "Out"},
+}
+_CONT_BENCH = [{"id": "30", "name": "Tank Bigsby", "pos": "RB",
+                "val": 0}]
+_CONT_ROLE = {"30": {"week": 15, "touches": 5, "snap": 0.24}}
+check("contingent: absorbed heir to another roster's Out starter "
+      "is flagged (Bigsby/Barkley shape)",
+      tb.contingent_bench(_CONT_BENCH, {"99"}, _CONT_PLAYERS,
+                          _CONT_ROLE, 16)
+      == {"30": "Saquon Barkley [!Out]"})
+check("contingent: my own starter's heir is insurance, not "
+      "contingent; healthy starter earns none",
+      tb.contingent_bench(_CONT_BENCH, {"99", "31"}, _CONT_PLAYERS,
+                          _CONT_ROLE, 16) == {}
+      and tb.contingent_bench(
+          _CONT_BENCH, {"99"},
+          dict(_CONT_PLAYERS,
+               **{"31": dict(_CONT_PLAYERS["31"],
+                             injury_status="")}),
+          _CONT_ROLE, 16) == {})
+check("contingent: stale Q starter (full role same week) / cold / "
+      "hurt backup / stale absorbed game earn none",
+      tb.contingent_bench(
+          _CONT_BENCH, {"99"},
+          dict(_CONT_PLAYERS,
+               **{"31": dict(_CONT_PLAYERS["31"],
+                             injury_status="Questionable")}),
+          dict(_CONT_ROLE,
+               **{"31": {"week": 15, "touches": 20, "snap": 0.7}}),
+          16) == {}
+      and tb.contingent_bench(
+          _CONT_BENCH, {"99"}, _CONT_PLAYERS,
+          {"30": {"week": 15, "touches": 2, "snap": 0.1}}, 16) == {}
+      and tb.contingent_bench(
+          _CONT_BENCH, {"99"},
+          dict(_CONT_PLAYERS,
+               **{"30": dict(_CONT_PLAYERS["30"],
+                             injury_status="Out")}),
+          _CONT_ROLE, 16) == {}
+      and tb.contingent_bench(
+          _CONT_BENCH, {"99"}, _CONT_PLAYERS,
+          {"30": {"week": 12, "touches": 5, "snap": 0.24}}, 16)
+      == {}
+      and tb.contingent_bench([], set(), {}, None, 16) == {})
+check("contingent pool: x1.5 bar prices a comparable flat drop "
+      "first, clearly-cheapest contingent still named",
+      [b["name"] for b in tb.waiver_drop_pool(
+          [{"id": "a", "name": "Cont", "pos": "RB", "val": 100},
+           {"id": "b", "name": "Flat", "pos": "RB", "val": 120}],
+          [], drop_needed=False, protected_ids=set(),
+          mult={"a": tb.CONTINGENT_MULT})] == ["Flat", "Cont"]
+      and [b["name"] for b in tb.waiver_drop_pool(
+          [{"id": "a", "name": "Cont", "pos": "RB", "val": 10},
+           {"id": "b", "name": "Flat", "pos": "RB", "val": 120}],
+          [], drop_needed=False, protected_ids=set(),
+          mult={"a": tb.CONTINGENT_MULT})] == ["Cont", "Flat"])
+check("contingent pool: div tag prints pure ECR-implied, never the "
+      "x1.5 product; contingent tag flags the heir",
+      (lambda _p: _p[0]["dval"] == 450
+       and tb.div_adjust_tag(_p[0])
+       == " [CALC HIGHER: ECR-implied 300]"
+       and "CONTINGENT" in tb.contingent_tag(
+           _p[0], {"a": "Saquon Barkley [!Out]"})
+       and tb.contingent_tag(_p[0], {}) == "")(
+          tb.waiver_drop_pool(
+              [{"id": "a", "name": "Cont", "pos": "RB", "val": 1000}],
+              [], drop_needed=False, protected_ids=set(),
+              adj={"a": 300}, mult={"a": tb.CONTINGENT_MULT})))
+_CONT_CLOG = [{"sid": "a", "name": "Cont", "pos": "RB", "val": 100,
+               "inj": ""},
+              {"sid": "b", "name": "Flat", "pos": "RB", "val": 120,
+               "inj": ""},
+              {"sid": "c", "name": "Unpriced", "pos": "RB", "val": 0,
+               "inj": ""}]
+check("clog contingent: x1.5 contingent value, priced contingent "
+      "stays a DROP CANDIDATE, val-0 contingent never drops",
+      (lambda _r, _d: {x["name"]: x["contingent"] for x in _r}
+       == {"Cont": 150.0, "Flat": 120.0, "Unpriced": 0.0}
+       and _d == ["Flat", "Cont"])(
+          *fi.clog_audit(_CONT_CLOG, contingent={"a", "c"})))
+check("clog contingent: contingent+rising is not a drop candidate "
+      "(other boost still excludes)",
+      fi.clog_audit(_CONT_CLOG, contingent={"a"},
+                    rising={"a": True})[1] == ["Flat"])
+check("contingent: one call site in main (def + call), priced via "
+      "pool mult, unpriced excluded, flagged on all DROP surfaces",
+      _src.count("contingent_bench(") == 2
+      and _src.count("contingent_tag(") == 4
+      and "mult={s: CONTINGENT_MULT for s in _contingent}" in _src
+      and "contingent=set(_contingent)" in _src
+      and "[contingent: heir to " in _src
+      and "[CONTINGENT — heir to " in _src,
+      f"bench={_src.count('contingent_bench(')} "
+      f"tag={_src.count('contingent_tag(')}")
+
 # ---------------- NF-01: waiver priority cost model ----------------
 _fake_rosters = [
     {"owner_id": "aaa", "roster_id": 1,
