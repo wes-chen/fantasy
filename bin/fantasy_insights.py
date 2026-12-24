@@ -1260,7 +1260,8 @@ def schedule_luck(matchups_by_week, records):
 # ---------------------------------------------------------------- G8 roster-clog audit
 
 def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
-               onblock=None, droppable_unpriced=None, this_week=None):
+               onblock=None, droppable_unpriced=None, this_week=None,
+               contingent=None):
     """Rank the bench by contingent value (lowest = most droppable).
 
     bench: [{sid, name, pos, val, inj}]. handcuff_of: {sid: True} (or a
@@ -1273,7 +1274,18 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
     a slot this week because a ROS starter is on bye or hurt; the Dec 1
     Ty Johnson case) — never named as drops, same as on-block, and the
     ranked dicts carry this_week=True so the call site can tag the line.
-    contingent = val * (1 + 0.9*handcuff + 1.1*ahead_out + 0.25*rising).
+    contingent: set/dict of sids who are the absorbed heir to an
+    injured starter on ANOTHER roster (2026-12-24 contingent bench,
+    Bigsby/Barkley — wire rule 8 mirror). +0.5 (the x1.5 raised bar)
+    in the contingent value, ranked dicts carry contingent_bench=True
+    for the call-site tag, and — unlike handcuff/ahead_out/rising —
+    a contingent-only boost does NOT remove him from drops: no slot
+    of Wesley's strands, so a priced contingent who is still among
+    the cheapest by contingent value stays a named DROP CANDIDATE
+    (flagged at the call site), exactly as the wire board prices him.
+    A val-0 contingent still never drops here (unpriced rule below).
+    contingent = val * (1 + 0.9*handcuff + 1.1*ahead_out + 0.25*rising
+    + 0.5*contingent).
     Membership tests (not .get()) so a set-form argument works — the
     board passes handcuff_of as a set, and the old .get() crashed the
     whole audit the first time a handcuff backup landed on the roster
@@ -1299,6 +1311,7 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
     rising = rising or {}
     onblock = onblock or set()
     this_week = {str(x) for x in (this_week or set())}
+    contingent = {str(x) for x in (contingent or set())}
     ranked = []
     for b in bench:
         sid = str(b["sid"])
@@ -1306,10 +1319,15 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
         # from the tests and as a set (handcuff_of) from the board.
         mult = (1.0 + 0.9 * (sid in handcuff_of)
                 + 1.1 * (sid in ahead_out)
-                + 0.25 * (sid in rising))
+                + 0.25 * (sid in rising)
+                + 0.5 * (sid in contingent))
         ranked.append(dict(b, contingent=round(b.get("val", 0) * mult, 1),
                            blocked=sid in onblock,
-                           this_week=sid in this_week))
+                           this_week=sid in this_week,
+                           contingent_bench=sid in contingent,
+                           _other_boost=(sid in handcuff_of
+                                         or sid in ahead_out
+                                         or sid in rising)))
     ranked.sort(key=lambda d: d["contingent"])
     # Drops: lowest contingent value AND no contingency boost (no handcuff
     # role, no hurt starter ahead, no rising usage), never on-block/IR,
@@ -1322,7 +1340,9 @@ def clog_audit(bench, handcuff_of=None, ahead_out=None, rising=None,
              if not d["blocked"] and not d.get("this_week")
              and (d.get("inj") or "") != "IR"
              and ((d.get("val", 0) or 0) > 0 or d["sid"] in _dup)
-             and d["contingent"] <= d.get("val", 0)][:3]
+             and (d["contingent"] <= d.get("val", 0)
+                  or (d.get("contingent_bench")
+                      and not d.get("_other_boost")))][:3]
     return ranked, drops
 # ---------------------------------------------------------------- G9 bye-crater forecast
 
