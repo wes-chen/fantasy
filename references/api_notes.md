@@ -442,6 +442,39 @@ cheapest 6 — Pacheco ranked 7th below val-0 lines, so the named
 DROP CANDIDATE (and the protected-holds fixture target) had no clog
 line at all.
 
+## Trade-board contingent bench mirror
+
+`contingent_bench()` in `bin/trade_board.py` (2026-12-24) mirrors
+the wire board's contingent bench (above) onto the trade board:
+same absorbed-heir definition as `insurance_cover()` (fresh injured
+starter ahead by `search_rank` or `depth_chart_order` 1, absorbed
+last game within 2 weeks >= 4 touches or >= 40% snaps, backup not
+hurt, stale-Q gate identical), except the injured starter is on
+another roster — Wesley's own starter's heir is insurance, never
+contingent. Pricing: a priced heir stays droppable behind the wire
+x1.5 raised bar (`CONTINGENT_MULT`, keep in sync) applied as a
+`waiver_drop_pool(mult=...)` factor on the (divergence-adjusted)
+drop value — pool order and churn gate both price it, `ecr_val`
+keeps `div_adjust_tag` printing the pure ECR-implied number — and
+as +0.5 in the G8 clog contingent value, where a contingent-only
+boost does not remove him from DROP CANDIDATES (no slot strands).
+An unpriced heir (FantasyCalc val <= 0) is excluded from the pool
+like insurance: x1.5 x 0 prices nothing, unpriced is not droppable.
+`contingent_tag()` flags `[CONTINGENT — heir to <starter>; bar
+raised, value tied to his status]` on suggested moves, the
+empty-slot K/DEF forced add, and the IR-stash move; clog lines tag
+`[contingent: heir to ...]` and DROP CANDIDATES repeat the flag.
+Live case: Dec 24 snapusa board named Tank Bigsby (FC 0) the bare
+DROP for every suggested move, clog contingent 0.0 untagged, the
+day after the wire board priced him. Same run after the fix:
+Virgil (Michael Wilson [!IR]), Dotson (Drake London
+[!Questionable]), Tremble (Darren Waller [!Questionable]), and WW
+Emanuel Wilson (Jadarian Price [!IR]) flagged — but Bigsby himself
+stayed unflagged: Barkley flipped Out -> Questionable and played
+13 touches W15, so the stale-Q gate reads job-back (his 32% snap
+share and Mon/Tue practice DNPs are invisible to the gate; a
+touches-AND-snaps full-role test is the queued refinement).
+
 ## Wire-board questionable-cover audit
 
 `questionable_cover()` in `bin/wire_board.py` (2026-12-18, rule 12;
