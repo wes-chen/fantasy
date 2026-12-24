@@ -533,7 +533,7 @@ def legal_drops(bench, reserve_ids, drop_needed):
 
 
 def waiver_drop_pool(bench, reserve_ids, drop_needed, protected_ids,
-                     extra=None, adj=None):
+                     extra=None, adj=None, mult=None):
     """DROP pool for waiver ADD/DROP suggestions (G8 unification).
 
     legal_drops() answers only "is the drop legal" (E14 slot math). The
@@ -557,6 +557,13 @@ def waiver_drop_pool(bench, reserve_ids, drop_needed, protected_ids,
     the drop; "val" stays the raw FantasyCalc number for display (see
     div_adjust_tag). Without adj, dval is absent and behavior is exactly
     the old one — the pool returns legal_drops' entries, in order.
+    mult: optional {str sid: factor} raised-bar multipliers
+    (2026-12-24 contingent bench — heir to another roster's injured
+    starter, wire CONTINGENT_MULT x1.5). dval = (adj value or val) x
+    factor, so the pool order and the churn gate price the option;
+    still droppable when clearly cheapest, never excluded on this
+    alone. The pure ECR-implied value rides as "ecr_val" so
+    div_adjust_tag never prints the multiplied number as ECR-implied.
     """
     pool = legal_drops(bench, reserve_ids, drop_needed)
     prot = {str(x) for x in (protected_ids or [])}
@@ -570,10 +577,14 @@ def waiver_drop_pool(bench, reserve_ids, drop_needed, protected_ids,
                 continue
             pool.append(b)
     _adj = adj or {}
-    if _adj:
+    _mult = mult or {}
+    if _adj or _mult:
         pool = [dict(b, dval=_adj.get(str(b.get("id")),
-                                     b.get("val", 0) or 0)) for b in pool]
-    if extra or _adj:
+                                      b.get("val", 0) or 0)
+                     * _mult.get(str(b.get("id")), 1.0),
+                     ecr_val=_adj.get(str(b.get("id"))))
+                for b in pool]
+    if extra or _adj or _mult:
         # The call site sorts bench by value ascending before this call,
         # so re-sorting here is a no-op without adj — but it pins the
         # extras (val 0) first even if a caller passes an unsorted bench,
@@ -591,11 +602,29 @@ def div_adjust_tag(b):
     chosen on its ECR-implied value says so — otherwise the Tuesday
     worker would "correct" the drop back to the stale-high player.
     """
-    dval = b.get("dval", b.get("val", 0) or 0)
+    # ecr_val (pure ECR-implied) wins over dval: dval may carry the
+    # contingent x1.5 raised bar on top (2026-12-24), and printing
+    # that product as "ECR-implied" would misstate the feed.
+    dval = b.get("ecr_val")
+    if dval is None and "ecr_val" not in b:
+        dval = b.get("dval", b.get("val", 0) or 0)
     val = b.get("val", 0) or 0
-    if dval < val:
+    if dval is not None and dval < val:
         return f" [CALC HIGHER: ECR-implied {int(dval)}]"
     return ""
+
+
+def contingent_tag(b, contingent):
+    """Move-line tag for a contingent-bench drop (2026-12-24 mirror
+    of wire fmt_contingent): the DROP is the absorbed heir to an
+    injured starter on another roster — his value is an option on
+    that starter's status, priced with a raised bar in the pool.
+    Every surface that names him as a DROP carries it."""
+    label = (contingent or {}).get(str((b or {}).get("id")))
+    if not label:
+        return ""
+    return (f" [CONTINGENT — heir to {label}; bar raised, "
+            f"value tied to his status]")
 
 
 def closes_coverage_gap(pos, drop_pos, gap_poses):
@@ -1839,6 +1868,84 @@ def insurance_cover(bench, lineup, players, last_role=None,
                     continue  # stale tag: starter played a full role
             out[sid] = f"{sp.get('full_name')} [!{status}]"
             break
+    return out
+
+
+# Contingent bench (2026-12-24 mirror of wire_board rule 8 contingent,
+# Bigsby lesson — second board, same trap): the Dec 23 wire fix priced
+# Bigsby as an option on Barkley [!Out], but this board still named
+# him the bare DROP for every suggested move on Dec 24, clog contingent
+# 0.0 untagged — FantasyCalc values him at 0, so he sorts as the
+# cheapest drop on the roster the morning he could start a semi.
+# Same absorbed-heir definition as insurance_cover, starter on
+# ANOTHER roster (my own starter's heir is insurance, above): fresh
+# injured starter ahead (search_rank, or depth_chart_order 1 — the
+# wire beneficiary_detail "ahead" test), absorbed last game within
+# 2 weeks, backup not hurt, stale-Q gate identical. Pricing differs
+# from insurance: no slot of Wesley's strands, so a priced contingent
+# stays droppable behind a xCONTINGENT_MULT raised bar (pool mult +
+# clog contingent value) and a flag on every DROP surface — but a
+# val<=0 contingent is unpriced, not droppable (the clog audit's own
+# principle): x1.5 x 0 prices nothing, so main excludes him from the
+# pool like insurance. Missing usage degrades to no contingent.
+CONTINGENT_MULT = 1.5  # wire_board CONTINGENT_MULT — keep in sync
+
+
+def contingent_bench(bench, my_ids, players, last_role=None,
+                     nfl_week=None):
+    """{bench_sid: 'Starter Name [!Status]'} for contingent bench.
+
+    bench: dicts with id + pos. my_ids: Wesley's roster ids (the
+    injured starter must NOT be his — that heir is insurance).
+    players: Sleeper players DB. last_role: as insurance_cover.
+    Returns {} on empty/missing inputs — protection needs evidence."""
+    out = {}
+    last_role = last_role or {}
+    mine = {str(x) for x in (my_ids or set())}
+    for b in bench or []:
+        pos = b.get("pos")
+        if pos not in ("QB", "RB", "WR", "TE"):
+            continue
+        sid = str(b.get("id"))
+        bp = players.get(sid) or {}
+        team = bp.get("team")
+        if not team or (bp.get("injury_status") or "") in HURT:
+            continue
+        role = last_role.get(sid) or {}
+        week = role.get("week") or 0
+        if nfl_week is not None and week < nfl_week - \
+                INSURANCE_MAX_WEEKS_AGO:
+            continue  # absorbed game too old (or no usage row at all)
+        if (role.get("touches") or 0) < INSURANCE_MIN_TOUCHES and \
+                (role.get("snap") or 0) < INSURANCE_MIN_SNAP:
+            continue  # did not absorb the role
+        my_rank = bp.get("search_rank") or 9999
+        best = None
+        for oid, o in players.items():
+            if str(oid) == sid or o.get("team") != team \
+                    or o.get("position") != pos:
+                continue
+            status = o.get("injury_status") or ""
+            if status not in INSURANCE_STATUSES:
+                continue
+            if o.get("depth_chart_order") != 1 and \
+                    (o.get("search_rank") or 9999) >= my_rank:
+                continue  # starter must sit ahead of the heir
+            rank = o.get("search_rank") or 9999
+            if best is None or rank < best[0]:
+                best = (rank, str(oid), o, status)
+        if best is None or best[1] in mine:
+            continue  # no injured starter ahead, or he is mine
+        _rank, starter_id, sp, status = best
+        if status == "Questionable":
+            srole = last_role.get(starter_id) or {}
+            if (srole.get("week") or 0) >= week and (
+                    (srole.get("touches") or 0)
+                    >= INSURANCE_STALE_TOUCHES
+                    or (srole.get("snap") or 0)
+                    >= INSURANCE_MIN_SNAP):
+                continue  # stale tag: starter played a full role
+        out[sid] = f"{sp.get('full_name')} [!{status}]"
     return out
 
 
@@ -3310,6 +3417,7 @@ def main():
     # games floor here (Pacheco's DET usage row has 1 game, which is
     # exactly why the recent-role shield missed him).
     _insurance = {}
+    _contingent = {}
     try:
         _last_role = {}
         for _nk, _u in (nfl_usage or {}).items():
@@ -3321,8 +3429,21 @@ def main():
                     "snap": _u.get("last_snap") or 0}
         _insurance = insurance_cover(bench, my_lineup, players,
                                      _last_role, nfl_week)
+        # 2026-12-24: contingent bench (wire rule 8 mirror) — same
+        # absorbed-heir evidence, injured starter on another roster.
+        _my_roster_ids = set()
+        for _r in rosters:
+            if _r.get("owner_id") == a.me:
+                _my_roster_ids = {str(p) for p in
+                                  (_r.get("players") or [])}
+                _my_roster_ids |= {str(p) for p in
+                                   (_r.get("reserve") or [])}
+                break
+        _contingent = contingent_bench(bench, _my_roster_ids, players,
+                                       _last_role, nfl_week)
     except Exception:  # noqa: BLE001 — degrade to no insurance set
         _insurance = {}
+        _contingent = {}
     try:
         _prot = {b["sid"] for h in hm_cache for b in h["backups"]
                  if b.get("status") == "mine" and b.get("sid")}
@@ -3348,6 +3469,15 @@ def main():
         # (Dec 13 Johnston shape, self-inflicted). Same set, same
         # agreement with the clog audit below.
         _prot |= set(_insurance)
+        # 2026-12-24: an UNPRICED contingent (val<=0 — Bigsby at FC 0
+        # Dec 24) is excluded like insurance: the x1.5 raised bar
+        # prices nothing at zero, and unpriced is not droppable. A
+        # priced contingent stays in the pool behind the raised bar
+        # (mult below) and the flag, same as the wire board.
+        _bench_val = {str(_b["id"]): (_b.get("val") or 0)
+                      for _b in bench}
+        _prot |= {s for s in _contingent
+                  if _bench_val.get(s, 0) <= 0}
     except Exception:  # noqa: BLE001 — degrade to the old legal-only pool
         _prot = set()
     # 2026-11-15: a duplicate K/DEF is the cheapest drop on the roster,
@@ -3384,7 +3514,8 @@ def main():
         extra=[b for _pos in ("K", "DEF")
                for b in me["bypos"].get(_pos, [])
                if str(b["id"]) in _dup_kdef],
-        adj=_div_adj)
+        adj=_div_adj,
+        mult={s: CONTINGENT_MULT for s in _contingent})
 
     sug = []
     _claimed_skipped = 0  # pending-claim registry: never re-recommend an ADD
@@ -3446,7 +3577,8 @@ def main():
                                f"{_empty}"
                                + _pathtag(_pe, _fapid_e)
                                + _creates_tag_e
-                               + div_adjust_tag(_dp_e))
+                               + div_adjust_tag(_dp_e)
+                               + contingent_tag(_dp_e, _contingent))
                         sug.append((0, 0,
                                     _dp_e.get("dval", _dp_e["val"]),
                                     True, _fapid_e, _pe,
@@ -3586,7 +3718,8 @@ def main():
                        + _pathtag(_p, fapid) + _closes + _creates_tag
                        + on_bye_this_week_tag(
                            fp.get(fapid, (None, None, None))[0], nfl_week)
-                       + div_adjust_tag(b))
+                       + div_adjust_tag(b)
+                       + contingent_tag(b, _contingent))
                 sug.append((fav - _dv, fav, _dv, False, fapid,
                             _p,
                             attach_plan_note(_ln, fapid, b["id"], plans)))
@@ -3651,7 +3784,8 @@ def main():
             _ball, handcuff_of=_hcuff, ahead_out=_ahead,
             rising={s: True for s in (buy_low_sids | recent_sids)},
             onblock=set(onblock) | set(holds) | set(_insurance),
-            droppable_unpriced=_dup_kdef, this_week=_tw_starters)
+            droppable_unpriced=_dup_kdef, this_week=_tw_starters,
+            contingent=set(_contingent))
         # Print the FULL ranking, not the cheapest 6 (2026-12-17):
         # the DROP CANDIDATE / held player can rank below six val-0
         # bench lines (Pacheco did), and a named drop with no clog
@@ -3664,6 +3798,8 @@ def main():
                     ("[hold]" if _r["sid"] in holds else "") + \
                     (f"[insurance: cover for {_insurance[_r['sid']]}]"
                      if _r["sid"] in _insurance else "") + \
+                    (f"[contingent: heir to {_contingent[_r['sid']]}]"
+                     if _r["sid"] in _contingent else "") + \
                     ("[starts-this-week]" if _r.get("this_week") else "")
             # 2026-11-07: clog lines carry the same [!STATUS] tag as
             # the roster / radar lines — the ranked dicts already carry
@@ -3675,6 +3811,8 @@ def main():
         if _drops:
             _drop_txt = ", ".join(
                 f"{_r['name']}{injury_tag(_r.get('inj') or '')}"
+                + (f" [CONTINGENT — heir to {_contingent[_r['sid']]}]"
+                   if _r["sid"] in _contingent else "")
                 for _r in _ranked if _r["name"] in _drops)
             print(f"    DROP CANDIDATES: {_drop_txt}")
     except Exception as e:  # noqa: BLE001
@@ -3780,7 +3918,9 @@ def main():
                     f" [CREATES {p} COVERAGE GAP]" for p in _creates)
                 print(f"  ADD {_c['name']} ({_c['pos']}) / "
                       f"DROP {_dp['name']} ({_dp['pos']},{_dp['val']})"
-                      f"{div_adjust_tag(_dp)}{_creates_tag} — "
+                      f"{div_adjust_tag(_dp)}"
+                      f"{contingent_tag(_dp, _contingent)}"
+                      f"{_creates_tag} — "
                       f"IR stash, move to IR on add" + _pathtag(_sp, _c["sid"]))
             else:
                 print("  (no droppable bench — no stash move)")
