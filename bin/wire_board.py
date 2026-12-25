@@ -20,10 +20,13 @@ Ranking rules, from the season's waiver lessons:
      on the x1.25 boost; Jacobs 22 touches, Watson 11, same shape).
      The boost (and the evaluating-heir multiplier) applies only
      when the starter is Out/Doubtful/IR, or Questionable AND did
-     not play a full role (>= BENEFICIARY_STALE_TOUCHES) in his
-     team's latest played week — a Q starter who missed that week
-     (Waller, Tremble's case) or exited early keeps the boost. A
-     stale flag prints [BENEFICIARY STALE: ... played W.. — no
+     not play a full role in his team's latest played week — full
+     role is touches AND snap share (2026-12-25 Barkley lesson: 13
+     touches on 32% snaps W15 is a limited return, not job-back;
+     tb.stale_q_full_role, shared with the trade board). A Q starter
+     who missed that week (Waller, Tremble's case), exited early, or
+     returned limited keeps the boost. A stale
+     flag prints [BENEFICIARY STALE: ... played W.. — no
      boost] so chat can override on fresh news; it never silently
      disappears.
   3. Playoff schedule: W15-17 opponents from nflverse games.csv via
@@ -186,9 +189,11 @@ HURT = tb.HURT  # Out/IR/Doubtful/Suspended: never suggest adding
 BENEFICIARY_STATUSES = ("Out", "Doubtful", "IR", "Questionable")
 VOLUME_WEIGHTS = (0.5, 0.75, 1.0)  # oldest -> newest of last 3 weeks
 BENEFICIARY_BOOST = 1.25
-# Freshness gate (rule 2): a Questionable starter who still took this
-# many touches in his team's latest played week has his role back —
-# the tag is stale and his backup gets no beneficiary boost. QB
+# Freshness gate (rule 2): a Questionable starter who played a full
+# role in his team's latest played week has his role back — the tag
+# is stale and his backup gets no beneficiary boost. Full role =
+# this many touches AND >=40% snaps (or >=65% snaps alone), via
+# tb.stale_q_full_role (2026-12-25 Barkley 13 tch/32% lesson). QB
 # attempt volume scales by POS_SCALE (threshold 12 attempts).
 BENEFICIARY_STALE_TOUCHES = 6
 # NFL motivation proxy (rule 7): thresholds on the record through the
@@ -300,9 +305,11 @@ def beneficiary_freshness(detail, weekly_stats, pos, team_played=None):
     Out/Doubtful/IR is a declared absence: always fresh. Questionable
     is fresh only if the starter did NOT play a full role in his
     team's latest played week in the window: missed it entirely
-    (Waller/Tremble) or exited early (< BENEFICIARY_STALE_TOUCHES,
-    QB-scaled) keeps the boost; a full role (Skattebo 12 touches
-    W14) means the tag is stale — no boost, and stale_note names the
+    (Waller/Tremble), exited early, or returned limited (Barkley
+    13 tch on 32% snaps W15) keeps the boost; a full role
+    (tb.stale_q_full_role: >= BENEFICIARY_STALE_TOUCHES QB-scaled
+    AND >=40% snaps, or >=65% snaps alone; Skattebo 12 touches W14)
+    means the tag is stale — no boost, and stale_note names the
     evidence so chat can override on fresh news. team_played: set of
     weeks the starter's team actually played (a Monday-night team
     whose latest week hasn't kicked off must not read as "starter
@@ -324,10 +331,17 @@ def beneficiary_freshness(detail, weekly_stats, pos, team_played=None):
         return True, None
     touches = week_volume(stat, pos)
     threshold = BENEFICIARY_STALE_TOUCHES / POS_SCALE.get(pos, 1.0)
-    if touches < threshold:
+    # Full role = touches AND snap share (2026-12-25 Barkley lesson:
+    # 13 tch on 32% snaps is a limited return, not job-back; shared
+    # tb.stale_q_full_role so wire/trade surfaces never disagree).
+    # Sleeper carries tm_off_snp; missing snap data -> touches alone.
+    off_snp, tm_snp = stat.get("off_snp"), stat.get("tm_off_snp")
+    share = (off_snp / tm_snp) if off_snp and tm_snp else None
+    if not tb.stale_q_full_role(touches, share, threshold):
         return True, None
-    note = (f"{detail['label']} played W{wk} ({touches:g} tch) "
-            f"— no boost")
+    snap_note = f", {share:.0%} snaps" if share else ""
+    note = (f"{detail['label']} played W{wk} "
+            f"({touches:g} tch{snap_note}) — no boost")
     return False, note
 
 
