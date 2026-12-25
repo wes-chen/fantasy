@@ -1818,6 +1818,31 @@ INSURANCE_MIN_SNAP = 0.40     # ...or snap share (the QB path: usage
                               # touches exclude pass attempts)
 INSURANCE_MAX_WEEKS_AGO = 2   # absorbed game must be this recent
 INSURANCE_STALE_TOUCHES = 6   # Q starter's full-role floor (wire gate)
+INSURANCE_STALE_SNAP = 0.40   # ...and snap-share floor (2026-12-25)
+INSURANCE_STALE_SNAP_FULL = 0.65  # snap share that alone is a full role
+
+
+def stale_q_full_role(touches, snap,
+                      touch_threshold=INSURANCE_STALE_TOUCHES):
+    """Did a Questionable starter play a FULL role last game?
+
+    Touches AND snaps (2026-12-25, Barkley/Bigsby lesson): the old
+    touches-OR-snaps test read Barkley's 13 touches on 32% snaps W15
+    (limited/exited, then practice DNPs) as job-back, so Bigsby
+    stayed unflagged the morning he started a semi. A limited return
+    piles up touches on a snap count — full role needs both, unless
+    snap share alone is decisive (>= 65%: a WR/QB on the field all
+    game with few touches still has his job). Missing snap data
+    (None/0) falls back to touches alone, never invented. Shared by
+    insurance_cover, contingent_bench, and wire_board's freshness
+    gate so the three surfaces never disagree on stale."""
+    touches = touches or 0
+    if not snap:
+        return touches >= touch_threshold
+    if snap >= INSURANCE_STALE_SNAP_FULL:
+        return True
+    return (touches >= touch_threshold
+            and snap >= INSURANCE_STALE_SNAP)
 
 
 def insurance_cover(bench, lineup, players, last_role=None,
@@ -1860,11 +1885,9 @@ def insurance_cover(bench, lineup, players, last_role=None,
                 continue  # cover must sit behind the injured starter
             if status == "Questionable":
                 srole = last_role.get(str(s.get("id"))) or {}
-                if (srole.get("week") or 0) >= week and (
-                        (srole.get("touches") or 0)
-                        >= INSURANCE_STALE_TOUCHES
-                        or (srole.get("snap") or 0)
-                        >= INSURANCE_MIN_SNAP):
+                if (srole.get("week") or 0) >= week and \
+                        stale_q_full_role(srole.get("touches"),
+                                          srole.get("snap")):
                     continue  # stale tag: starter played a full role
             out[sid] = f"{sp.get('full_name')} [!{status}]"
             break
@@ -1939,11 +1962,9 @@ def contingent_bench(bench, my_ids, players, last_role=None,
         _rank, starter_id, sp, status = best
         if status == "Questionable":
             srole = last_role.get(starter_id) or {}
-            if (srole.get("week") or 0) >= week and (
-                    (srole.get("touches") or 0)
-                    >= INSURANCE_STALE_TOUCHES
-                    or (srole.get("snap") or 0)
-                    >= INSURANCE_MIN_SNAP):
+            if (srole.get("week") or 0) >= week and \
+                    stale_q_full_role(srole.get("touches"),
+                                      srole.get("snap")):
                 continue  # stale tag: starter played a full role
         out[sid] = f"{sp.get('full_name')} [!{status}]"
     return out
