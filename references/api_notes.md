@@ -359,13 +359,21 @@ In `bin/wire_board.py`, `beneficiary_detail()`
 returns starter id/status/team and `beneficiary_freshness()` gates the
 x1.25 beneficiary boost: Out/Doubtful/IR is a declared absence, always
 fresh. Questionable is fresh only when the starter did not play a full
-role (>= 6 touches, QB-scaled to 12 attempts) in his team's latest
+role in his team's latest
 PLAYED week in the 3-week stats window (team-played derived from any
 gp player that week, so a Monday-night team not yet kicked off reads
-its prior week, never a phantom miss). Q-but-missed and
-Q-but-exited-early keep the boost. Stale flags lose the x1.25 and the
-evaluating-heir multiplier and print `[BENEFICIARY STALE: <starter>
-played W.. (N tch) — no boost]` (auditable; chat can override).
+its prior week, never a phantom miss). Full role (2026-12-25,
+`tb.stale_q_full_role()`, shared with the trade board's insurance /
+contingent stale-Q gate) = >= 6 touches (QB-scaled to 12 attempts)
+AND >= 40% snap share (`off_snp`/`tm_off_snp` — Sleeper weekly stats
+carry both), or >= 65% snaps alone (WR/QB on the field all game on
+few touches); missing snap data falls back to touches alone.
+Q-but-missed, Q-but-exited-early, and Q-but-limited-return (Barkley
+13 tch on 32% snaps W15 — the old touches-only gate read job-back
+and Bigsby stayed unflagged) keep the boost. Stale flags lose the
+x1.25 and the evaluating-heir multiplier and print
+`[BENEFICIARY STALE: <starter> played W.. (N tch, NN% snaps) — no
+boost]` (auditable; chat can override).
 
 ## Wire-board drop preference bound
 
@@ -431,8 +439,9 @@ Doubtful / Out / IR) projected starter ahead of him by Sleeper
 last game within 2 weeks (>= 4 carries+targets or >= 40% snaps —
 the snap path covers QBs, whose usage touches exclude pass
 attempts), and is not himself hurt. A Questionable starter who
-played a full role (>= 6 touches or >= 40% snaps) in the
-same-or-later week than the backup's absorbed game is a stale tag
+played a full role (`stale_q_full_role()`: >= 6 touches AND
+>= 40% snaps, or >= 65% snaps alone; 2026-12-25 Barkley lesson) in
+the same-or-later week than the backup's absorbed game is a stale tag
 (Singletary gate) — no insurance. Cold/hurt backup, other-team
 starter, missing usage: no insurance, never invented. The set joins
 the shared `_prot` drop-pool protection and the G8 blocked set;
@@ -471,9 +480,11 @@ Virgil (Michael Wilson [!IR]), Dotson (Drake London
 [!Questionable]), Tremble (Darren Waller [!Questionable]), and WW
 Emanuel Wilson (Jadarian Price [!IR]) flagged — but Bigsby himself
 stayed unflagged: Barkley flipped Out -> Questionable and played
-13 touches W15, so the stale-Q gate reads job-back (his 32% snap
-share and Mon/Tue practice DNPs are invisible to the gate; a
-touches-AND-snaps full-role test is the queued refinement).
+13 touches W15, so the touches-only stale-Q gate read job-back (his
+32% snap share was invisible to it). Fixed 2026-12-25: full role is
+touches AND snap share (`stale_q_full_role()`, above), so a limited
+return keeps the heir flagged on both boards; practice DNPs remain
+news-layer.
 
 ## Wire-board questionable-cover audit
 
