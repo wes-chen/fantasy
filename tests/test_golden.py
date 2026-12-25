@@ -1916,6 +1916,36 @@ check("contingent: stale Q starter (full role same week) / cold / "
           {"30": {"week": 12, "touches": 5, "snap": 0.24}}, 16)
       == {}
       and tb.contingent_bench([], set(), {}, None, 16) == {})
+# Stale-Q full role = touches AND snaps (2026-12-25 Barkley lesson,
+# queued Dec 24): Barkley Q + 13 tch W15 read job-back under the old
+# touches-OR-snaps test, so Bigsby stayed unflagged on both boards
+# the morning he started the semi. 32% snaps = limited return.
+check("stale_q_full_role: limited return is not full, real role is, "
+      "missing snap falls back to touches",
+      tb.stale_q_full_role(13, 0.32) is False
+      and tb.stale_q_full_role(13, 0.68) is True
+      and tb.stale_q_full_role(6, 0.40) is True
+      and tb.stale_q_full_role(3, 0.85) is True
+      and tb.stale_q_full_role(3, 0.45) is False
+      and tb.stale_q_full_role(13, None) is True
+      and tb.stale_q_full_role(3, None) is False
+      and tb.stale_q_full_role(13, 0) is True)
+check("contingent: Q starter limited return (13 tch, 32% snaps) "
+      "keeps heir flagged (Barkley/Bigsby shape)",
+      tb.contingent_bench(
+          _CONT_BENCH, {"99"},
+          dict(_CONT_PLAYERS,
+               **{"31": dict(_CONT_PLAYERS["31"],
+                             injury_status="Questionable")}),
+          dict(_CONT_ROLE,
+               **{"31": {"week": 15, "touches": 13, "snap": 0.32}}),
+          16) == {"30": "Saquon Barkley [!Questionable]"})
+check("insurance: Q starter limited return keeps cover protected",
+      tb.insurance_cover(
+          _INS_BENCH, _INS_LINEUP, _INS_PLAYERS,
+          {"10": {"week": 14, "touches": 16, "snap": 0.42},
+           "11": {"week": 14, "touches": 13, "snap": 0.32}}, 15)
+      == {"10": "Jahmyr Gibbs [!Questionable]"})
 check("contingent pool: x1.5 bar prices a comparable flat drop "
       "first, clearly-cheapest contingent still named",
       [b["name"] for b in tb.waiver_drop_pool(
@@ -6765,6 +6795,38 @@ check("wire: Q QB freshness threshold scales with attempts",
       and not wb.beneficiary_freshness(
           _qb_detail, {14: {"9": {"gp": 1, "pass_att": 30}}}, "QB",
           team_played={14})[0])
+# Full role = touches AND snaps (2026-12-25 Barkley/Bigsby lesson):
+# 13 touches on 32% snaps is a limited return — heir stays fresh.
+# Same touches on a real snap share is job-back; >=65% snaps alone
+# is a full role even on few touches (WR/QB shape); no snap data
+# falls back to touches alone.
+check("wire: Q starter limited return (13 tch, 32% snaps) -> fresh "
+      "(Barkley shape)",
+      wb.beneficiary_freshness(
+          _q_detail,
+          {15: {"2": {"gp": 1, "rush_att": 12, "rec_tgt": 1,
+                      "off_snp": 21, "tm_off_snp": 66}}},
+          "RB", team_played={15}) == (True, None))
+_fresh2, _note2 = wb.beneficiary_freshness(
+    _q_detail,
+    {15: {"2": {"gp": 1, "rush_att": 12, "rec_tgt": 1,
+                "off_snp": 45, "tm_off_snp": 66}}},
+    "RB", team_played={15})
+check("wire: Q starter full role (13 tch, 68% snaps) -> stale, "
+      "note names snap share",
+      not _fresh2 and "13 tch, 68% snaps" in _note2)
+check("wire: Q starter >=65% snaps on few touches -> stale; "
+      "rotational 45% snaps few touches -> fresh",
+      not wb.beneficiary_freshness(
+          _q_detail,
+          {15: {"2": {"gp": 1, "rec_tgt": 3,
+                      "off_snp": 55, "tm_off_snp": 66}}},
+          "WR", team_played={15})[0]
+      and wb.beneficiary_freshness(
+          _q_detail,
+          {15: {"2": {"gp": 1, "rec_tgt": 3,
+                      "off_snp": 30, "tm_off_snp": 66}}},
+          "WR", team_played={15}) == (True, None))
 _bench = [{"name": "wr-low", "pos": "WR", "weighted_volume": 1.4},
           {"name": "rb-low", "pos": "RB", "weighted_volume": 1.0},
           {"name": "wr-high", "pos": "WR", "weighted_volume": 9.0}]
