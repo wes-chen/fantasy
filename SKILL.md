@@ -14,7 +14,10 @@ weighted volume (targets+carries; QB pass+rush att x0.5 cross-position)
 drives rank, points never rank; beneficiary flag (injured same-team/pos
 starter ahead, x1.25, starter named; freshness-gated 2026-12-14
 Singletary lesson — a Questionable starter who played a full role
-(>=6 touches) in his team's latest played week has his job back, so
+(>=6 touches AND >=40% snaps, or >=65% snaps alone; 2026-12-25
+Barkley lesson — 13 touches on 32% snaps is a limited return, not
+job-back, shared tb.stale_q_full_role on wire + trade boards) in
+his team's latest played week has his job back, so
 his backup gets no boost and no evaluating-heir multiplier, printed
 `[BENEFICIARY STALE: ... played W.. — no boost]`; Out/Doubtful/IR
 and Q-but-missed/exited-early keep the boost); W15-17 opponents each graded by defense-vs-position
@@ -359,10 +362,12 @@ x1.5 raised bar in the drop pool and clog contingent value, flagged
 (val 0) heir is excluded like insurance — x1.5 x 0 prices nothing
 and unpriced is not droppable; Dec 24 this board named Tank Bigsby
 (FC 0) the bare DROP for every suggested move the day after the wire
-board priced him as an option on Barkley; the stale-Q gate still
-read Barkley Questionable + 13 touches W15 as job-back, so Bigsby
-himself stayed unflagged that day — a Q starter's practice DNPs are
-news-layer, absence of the tag is not proof the option is dead),
+board priced him as an option on Barkley, and the touches-only
+stale-Q gate read Barkley Questionable + 13 touches W15 as job-back
+so Bigsby stayed unflagged — fixed Dec 25, full role is touches
+AND snap share, so a limited return keeps the heir flagged; a Q
+starter's practice DNPs are still news-layer, absence of the tag
+is not proof the option is dead),
 rising-usage players, last-game-role players (see
 G1 above), held players (see PROTECTED HOLDS above), this-week starters
 (a bench player filling a slot this week because a ROS starter is on bye
