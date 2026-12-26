@@ -123,6 +123,18 @@ last played), ADD/DROP priced and flagged `[INSURANCE ADD]` — pays
 only if the starter sits, never a volume add or rank input. QB
 pitches only in Superflex (1-QB streams QB, never rosters a backup);
 a drop costing more volume than the heir gains is flagged.
+Late-window optionality (2026-12-26, Dec 24 TeSlaa lesson — Wesley
+picked TeSlaa over a higher-volume Sunday option for the Monday
+slot: cover for a Questionable Monday starter + decision after the
+Sunday slate at ~41% win prob, while the board ranked pure volume,
+printed no kickoff, and TeSlaa sat outside the top 25): ranked
+lines carry `[LATE WINDOW — kickoff Sun/Mon ...]` for Sunday
+>=5pm PT / Monday kickoffs, and a `=== LATE-WINDOW OPTIONS ===`
+section surfaces the best such FAs beyond the printed top N with
+ADD/DROP priced. Annotation only, never a rank input — the value
+is posture-dependent (underdog variance / late-inactive cover /
+nothing if decided), chat prices it; missing or past kickoff =
+no label, never invented.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
