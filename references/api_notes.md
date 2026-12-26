@@ -564,6 +564,26 @@ pitch (healthy QB heirs rostered/not clear, RB starters Q -> rule
 12); WW three RB pitches (Brooks/Ty Johnson/Emmett Johnson), QB
 pitch suppressed.
 
+## Wire-board late-window optionality
+
+`late_window_label()` / `late_window_candidates()` in
+`bin/wire_board.py` (2026-12-26, rule 14; Dec 24 TeSlaa lesson):
+ranked lines carried no kickoff, so a Monday slot's optionality —
+start/sit decision after the Sunday slate, cover for a
+Questionable Monday starter — was invisible, and the candidate
+himself (TeSlaa) sat outside the printed top 25 on pure volume
+while Wesley rostered him for timing at ~41% win prob. A future
+Sunday >=5pm PT or Monday kickoff (nflverse `load_game_kickoffs`,
+LAR->LA mapped) labels the ranked line `[LATE WINDOW — kickoff
+...; decision after the Sunday slate]`, and `=== LATE-WINDOW
+OPTIONS ===` surfaces up to 5 such free agents beyond the printed
+top N in existing score order with the same priced ADD/DROP
+(shared `_candidate_line`/`_drop_txt`, never a second pricing
+path). Annotation only, never a rank input (rule 9 shape): the
+value flips with matchup posture, so chat prices it. Missing or
+already-passed kickoff = no label and no section entry, never
+invented.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
