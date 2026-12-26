@@ -167,6 +167,21 @@ Ranking rules, from the season's waiver lessons:
      Pacheco-shape heirs) is a free agent, pitch ADD heir / DROP
      priced bench, flagged [INSURANCE ADD] so it never reads as a
      volume add: it pays only if the starter sits.
+ 14. Late-window optionality (2026-12-26, Dec 24 TeSlaa lesson):
+     Wesley picked Isaac TeSlaa over a higher-volume Sunday option
+     for Monday-night optionality — cover for a Questionable
+     Monday starter and a start/sit decision after the Sunday
+     slate, at ~41% win prob — while the board ranked pure volume,
+     printed no kickoff on ranked lines, and TeSlaa sat outside
+     the printed top 25, so the timing value was invisible. Ranked
+     lines now carry [LATE WINDOW — kickoff Sun/Mon ...] when the
+     kickoff is Sunday >=5pm PT or Monday, and a LATE-WINDOW
+     OPTIONS section surfaces the best such free agents beyond
+     the printed top N (score order, ADD/DROP priced). Annotation
+     only, never a rank input (rule 9 shape): the value is
+     posture-dependent — underdog variance, late-inactive cover,
+     or nothing when the matchup is decided — so chat prices it.
+     Missing/past kickoff = no label, never invented.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -1045,6 +1060,59 @@ def fmt_kickoff(kickoff_ms, now_ms):
     return f"kickoff {when}"
 
 
+# Rule 14: a Sunday-night/Monday kickoff is a different asset from
+# the same volume Sunday 10am — the start/sit call can wait for the
+# Sunday slate and it covers a late-window inactive. 5pm PT Sunday
+# is after the afternoon slate kicks; Monday any time qualifies.
+LATE_WINDOW_SUNDAY_HOUR_PT = 17
+LATE_WINDOW_LIMIT = 5
+
+
+def late_window_label(kickoff_ms, now_ms):
+    """'[LATE WINDOW — kickoff Mon 5:15pm PT; decision after the
+    Sunday slate]' for a future Sun >=5pm PT / Monday kickoff;
+    '' otherwise (early kickoff, already kicked off, missing or
+    unparseable — never an invented deadline). Annotation only,
+    never a rank input: optionality value is posture-dependent."""
+    if not kickoff_ms:
+        return ""
+    try:
+        kickoff_ms = int(kickoff_ms)
+        dt = datetime.fromtimestamp(
+            kickoff_ms / 1000,
+            tz=ZoneInfo("America/Los_Angeles"))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+    if now_ms and kickoff_ms <= int(now_ms):
+        return ""  # option already expired
+    if not (dt.weekday() == 0
+            or (dt.weekday() == 6
+                and dt.hour >= LATE_WINDOW_SUNDAY_HOUR_PT)):
+        return ""
+    when = (f"{dt.strftime('%a')} "
+            f"{dt.strftime('%I:%M%p').lower().lstrip('0')} PT")
+    return (f"[LATE WINDOW — kickoff {when}; decision after "
+            f"the Sunday slate]")
+
+
+def late_window_candidates(ranked, kickoffs, printed, now_ms,
+                           limit=LATE_WINDOW_LIMIT):
+    """Best late-window free agents BEYOND the printed top N, in
+    existing score order (rule 14 — TeSlaa sat outside the top 25
+    while his Monday slot was the reason to roster him). Ranked
+    order is untouched; this only surfaces what timing makes
+    relevant. Missing kickoff row = excluded, never invented."""
+    out = []
+    for c in ranked[max(0, printed):]:
+        ko = kickoffs.get(NFLVERSE_TEAM.get(c.get("team"),
+                                            c.get("team")))
+        if late_window_label(ko, now_ms):
+            out.append(c)
+            if len(out) >= limit:
+                break
+    return out
+
+
 def _drop_score(b):
     """Trend+level drop ranking, lowest drops first. Entries without
     trend annotation (legacy/test dicts) read flat/unprotected.
@@ -1355,20 +1423,10 @@ def main():
             run_minute=run_minute)
         return f"[CLAIM — {eta}; burns #{priority}]"
 
-    for i, c in enumerate(ranked[:a.top], 1):
-        tag = _path_tag(c["pid"], c["team"])
-        bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
-                if c["beneficiary"] else
-                f" [BENEFICIARY STALE: {c['beneficiary_stale']}]"
-                if c.get("beneficiary_stale") else "")
-        motiv = ""
-        if c.get("motivation") and c["motivation"] != "contending":
-            w, l, t = c["team_record"]
-            motiv = (f" [NFL {c['team']} {w}-{l}"
-                     + (f"-{t}" if t else "")
-                     + f" {c['motivation']} x{c['motivation_mult']:.2f}]")
-        inj = injury_tag(c)
-        sched = fmt_dvp_sched(c)
+    def _drop_txt(c):
+        """Priced DROP for an ADD of candidate c (rule 4/8
+        flags carried), shared by ranked and late-window
+        lines so the two surfaces never price differently."""
         drop = pick_drop(bench, c["pos"])
         if drop:
             # Dak-on-bye case: lowest-volume bench QB was still worth
@@ -1396,11 +1454,48 @@ def main():
                         f"{insur}{fmt_contingent(drop)}{costly}")
         else:
             drop_txt = " DROP (bench empty)"
-        print(f"{i:2}. {c['name']} ({c['pos']},{c['team']}){inj} "
-              f"score {c['score']:.1f} (wvol {c['weighted_volume']:.1f}) "
-              f"[{fmt_lines(c['lines'])}]{fmt_efficiency(c)}"
-              f"{bene}{motiv} {tag}{sched}"
-              f"{fmt_consensus(c)} |{drop_txt}")
+        return drop_txt
+
+    def _candidate_line(c, prefix):
+        tag = _path_tag(c["pid"], c["team"])
+        bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
+                if c["beneficiary"] else
+                f" [BENEFICIARY STALE: {c['beneficiary_stale']}]"
+                if c.get("beneficiary_stale") else "")
+        motiv = ""
+        if c.get("motivation") and c["motivation"] != "contending":
+            w, l, t = c["team_record"]
+            motiv = (f" [NFL {c['team']} {w}-{l}"
+                     + (f"-{t}" if t else "")
+                     + f" {c['motivation']} x{c['motivation_mult']:.2f}]")
+        late = late_window_label(
+            kickoffs.get(NFLVERSE_TEAM.get(c["team"], c["team"])),
+            now_ms)
+        return (f"{prefix}{c['name']} ({c['pos']},{c['team']})"
+                f"{injury_tag(c)} "
+                f"score {c['score']:.1f} "
+                f"(wvol {c['weighted_volume']:.1f}) "
+                f"[{fmt_lines(c['lines'])}]{fmt_efficiency(c)}"
+                f"{bene}{motiv} {tag}{fmt_dvp_sched(c)}"
+                + (f" {late}" if late else "")
+                + f"{fmt_consensus(c)} |{_drop_txt(c)}")
+
+    for i, c in enumerate(ranked[:a.top], 1):
+        print(_candidate_line(c, f"{i:2}. "))
+
+    # Rule 14: late-window options beyond the printed top N — a
+    # Monday/Sunday-night slot can be worth rostering below the
+    # volume cut (TeSlaa, Dec 24); surface, never re-rank.
+    late_opts = late_window_candidates(ranked, kickoffs, a.top,
+                                       now_ms)
+    if late_opts:
+        print()
+        print("=== LATE-WINDOW OPTIONS — Sun night/Mon kickoff "
+              "beyond the printed top "
+              f"{a.top} (optionality, not volume rank; price "
+              "against matchup posture) ===")
+        for c in late_opts:
+            print(_candidate_line(c, "  "))
 
     # Rule 12: questionable-cover audit — absorbers for Wesley's
     # Q/Doubtful players named before inactives, with the exact
