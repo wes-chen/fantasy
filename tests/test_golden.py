@@ -7559,6 +7559,56 @@ check("wire: insurance adds wired once in main, header + flag + "
       f"count={_wire_src.count('healthy_insurance(')}")
 
 
+# Late-window optionality (rule 14, 2026-12-26; Dec 24 TeSlaa:
+# Monday slot was the reason to roster him, board ranked pure
+# volume with no kickoff printed and he sat outside the top 25).
+def _ms(y, mo, d, h, mi=0):
+    return int(datetime(y, mo, d, h, mi,
+                        tzinfo=ZoneInfo("America/Los_Angeles"))
+               .timestamp() * 1000)
+_sat = _ms(2026, 12, 26, 9)  # Sat before the W16 Sunday slate
+check("wire: late-window label Mon + Sun-night only; early, "
+      "past, missing never labeled",
+      "Mon 5:15pm PT" in wb.late_window_label(
+          _ms(2026, 12, 28, 17, 15), _sat)
+      and "Sun 5:20pm PT" in wb.late_window_label(
+          _ms(2026, 12, 27, 17, 20), _sat)
+      and wb.late_window_label(_ms(2026, 12, 27, 10), _sat) == ""
+      and wb.late_window_label(_ms(2026, 12, 27, 13, 25),
+                               _sat) == ""
+      and wb.late_window_label(_ms(2026, 12, 26, 17), _sat) == ""
+      and wb.late_window_label(_ms(2026, 12, 28, 17, 15),
+                               _ms(2026, 12, 28, 18)) == ""
+      and wb.late_window_label(None, _sat) == ""
+      and wb.late_window_label("junk", _sat) == "")
+_lw_ranked = [{"name": f"P{i}", "team": t} for i, t in enumerate(
+    ["DET", "BUF", "LAR", "MIA", "NYJ", "ATL", "CHI"])]
+_lw_kick = {"DET": _ms(2026, 12, 28, 17, 15),   # Mon, in top 2
+            "BUF": _ms(2026, 12, 27, 10),
+            "LA": _ms(2026, 12, 28, 17, 15),    # LAR maps to LA
+            "MIA": _ms(2026, 12, 27, 17, 20),   # Sun night
+            "NYJ": _ms(2026, 12, 27, 10),
+            "CHI": _ms(2026, 12, 28, 17, 15)}   # ATL: no row
+check("wire: late-window options surface beyond printed top in "
+      "score order, LAR->LA mapped, missing kickoff excluded",
+      [c["name"] for c in wb.late_window_candidates(
+          _lw_ranked, _lw_kick, printed=2, now_ms=_sat)]
+      == ["P2", "P3", "P6"]
+      and [c["name"] for c in wb.late_window_candidates(
+          _lw_ranked, _lw_kick, printed=2, now_ms=_sat, limit=2)]
+      == ["P2", "P3"]
+      and wb.late_window_candidates(
+          _lw_ranked, {}, printed=0, now_ms=_sat) == [])
+check("wire: late-window wired in main, header + label print, "
+      "rank untouched (annotation only)",
+      _wire_src.count("late_window_candidates(") == 2
+      and _wire_src.count("late_window_label(") == 3
+      and "=== LATE-WINDOW OPTIONS" in _wire_src
+      and "[LATE WINDOW" in _wire_src,
+      f"cands={_wire_src.count('late_window_candidates(')} "
+      f"label={_wire_src.count('late_window_label(')}")
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")
