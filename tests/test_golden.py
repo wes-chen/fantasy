@@ -7636,6 +7636,14 @@ check("wire: holds wired in main (loader, annotation, section, "
       and "no droppable bench — empty or all held" in _wire_src)
 
 
+# Projection logger (2026-12-27): fail-loud + schema invariants.
+_lp_src = open(os.path.join(os.path.dirname(__file__), "..", "bin",
+                            "log_projections.py")).read()
+check("logger: empty pull fails loud, props unavailable not invented",
+      "refusing to write" in _lp_src
+      and "unavailable: no free source" in _lp_src
+      and "pts_half_ppr" in _lp_src)
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")
