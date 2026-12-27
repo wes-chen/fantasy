@@ -1141,10 +1141,16 @@ def pick_drop(bench, pos):
     annotated). Insurance cover for Wesley's own injured starter
     (b['insurance'], rule 8 exception) leaves the pool while any
     other bench player exists; as the whole bench he is still named
-    and the caller flags him. None when bench empty."""
-    if not bench:
+    and the caller flags him. A protected hold (b['hold'],
+    protected_holds.md — Wesley's explicit "don't drop") is stronger:
+    never named, no whole-bench fallback (2026-12-27 mirror of the
+    trade board; the wire board never read the registry, so a held
+    player could be named the DROP on every ranked line). None when
+    bench empty or every bench player is held."""
+    pool = [b for b in bench if not b.get("hold")]
+    if not pool:
         return None
-    pool = [b for b in bench if not b.get("insurance")] or bench
+    pool = [b for b in pool if not b.get("insurance")] or pool
     return min(pool, key=lambda b: _drop_score(b)
                * (SAME_POS_DISCOUNT if b["pos"] == pos else 1.0))
 
@@ -1309,6 +1315,13 @@ def main():
     bench, roster_table = [], []
     my_ids = ({str(x) for x in (mine.get("players") or [])}
               if mine else set())
+    # Protected holds (protected_holds.md, chat-driven): Wesley's
+    # explicit "don't drop" — pick_drop never names a held player.
+    # Same loader + per-league scoping as the trade board.
+    holds = tb.load_protected_holds(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "..", "protected_holds.md"),
+        tb.league_tag(a.league))
     if mine:
         starters = set(str(p) for p in (mine.get("starters") or []))
         reserve = set(str(p) for p in (mine.get("reserve") or []))
@@ -1326,6 +1339,7 @@ def main():
                     or f"{p.get('team')} {pos}",
                     "injury": p.get("injury_status") or "",
                     "volumes": [], "trend": "n/a", "protected": False,
+                    "hold": holds.get(pid),
                     "lines": [], "weighted_volume": 0})
                 continue
             lines = build_lines(pid, weekly_stats, pos)
@@ -1357,6 +1371,7 @@ def main():
                     team_played=team_played.get(p.get("team"),
                                                 set()))
                 if role == "bench" else None)
+            entry["hold"] = holds.get(pid)
             roster_table.append(entry)
             if role == "bench":
                 bench.append(entry)
@@ -1453,7 +1468,7 @@ def main():
                         f"[{fmt_lines(drop['lines'])}]{protect}"
                         f"{insur}{fmt_contingent(drop)}{costly}")
         else:
-            drop_txt = " DROP (bench empty)"
+            drop_txt = " DROP (no droppable bench — empty or all held)"
         return drop_txt
 
     def _candidate_line(c, prefix):
@@ -1586,7 +1601,7 @@ def main():
             else:
                 print(f"  if ruled out and bench does not cover: "
                       f"ADD {top_fa['name']}{injury_tag(top_fa)} "
-                      f"(bench empty, no drop) "
+                      f"(no droppable bench — empty or all held) "
                       f"{_path_tag(top_fa['pid'], top_fa['team'])}")
         elif row["absorbers"]:
             print("  if ruled out: no FA absorber with a real "
@@ -1639,7 +1654,7 @@ def main():
                         f"({drop['pos']},{drop['team']})"
                         f"{injury_tag(drop)}{flags}")
         else:
-            drop_txt = " (bench empty, no drop)"
+            drop_txt = " (no droppable bench — empty or all held)"
         print(f"[INSURANCE ADD] {row['name']} ({row['pos']},"
               f"{row['team']}) healthy — ADD {heir['name']} "
               f"({heir['pos']},{heir['team']}){injury_tag(heir)} "
@@ -1663,6 +1678,26 @@ def main():
                   f"{src}{note} [DISAGREE: crowd present, "
                   f"engine outside top-10]")
 
+    # Protected holds: live status so a stale row is visible on the
+    # Monday board too, not only the trade board (board never edits
+    # the registry; chat resolves the row).
+    if holds:
+        print()
+        print("=== PROTECTED HOLDS (your stated holds — never "
+              "named as a waiver DROP) ===")
+        for hid, h in holds.items():
+            if str(hid) in my_ids:
+                hst = "HOLDING — on your roster"
+            elif str(hid) in rostered:
+                hst = ("GONE — now on another manager's roster "
+                       "(resolve the registry row)")
+            else:
+                hst = ("GONE — no longer on any roster "
+                       "(resolve the registry row)")
+            print(f"  {h['name']} ({h['pos']}): held since "
+                  f"{h['date']} — {hst}"
+                  + (f" ({h['reason']})" if h["reason"] else ""))
+
     # Drop-protection table (rule 8): bench first in drop order
     # (most droppable first), then starters, then IR. Rising volume
     # = bar raised (x1.5 drop score), still droppable.
@@ -1671,13 +1706,17 @@ def main():
         print("=== DROP PROTECTION — my roster (last-3 volume trend; "
               "rising/contingent heir = bar raised x1.5, still "
               "droppable; insurance cover for my injured starter "
-              "is not a drop) ===")
+              "and protected holds are not drops) ===")
         role_order = {"bench": 0, "starter": 1, "IR": 2}
         for e in sorted(roster_table,
                         key=lambda e: (role_order.get(e["role"], 3),
-                                       bool(e.get("insurance")),
+                                       bool(e.get("insurance")
+                                            or e.get("hold")),
                                        _drop_score(e))):
             flag = (" [RISING VOLUME — bar raised]" if e["protected"] else "")
+            if e.get("hold"):
+                flag += (f" [HOLD — protected since "
+                         f"{e['hold']['date']}, not a drop]")
             if e.get("insurance"):
                 flag += (f" [INSURANCE — cover for "
                          f"{e['insurance']}, not a drop]")
