@@ -326,6 +326,14 @@ cannot see; only chat edits them, board never auto-clears.
   `[hold]`. `=== PROTECTED HOLDS ===` prints each open hold's live
   status (HOLDING on his roster / GONE / now on another manager's —
   resolve the row). Holds gate waiver drops only, never trades.
+  The wire board reads the same registry (2026-12-27; before that it
+  never did and could name a held player the DROP): `wb.pick_drop`
+  excludes held bench absolutely (no whole-bench fallback, unlike
+  insurance cover), all-held bench renders "no droppable bench —
+  empty or all held", DROP PROTECTION flags `[HOLD — protected
+  since ..., not a drop]` and sorts held bench after droppable, and
+  the wire board prints its own `=== PROTECTED HOLDS ===` live-status
+  section.
 - Pending offers: open 7+ days renders `STALE (open Nd — verify still
   open in-app; only chat resolves the row)` (`offer_is_stale()` /
   `offer_age_days()`, fail-open on unparsable/future dates). Display
