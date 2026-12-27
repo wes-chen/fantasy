@@ -7609,6 +7609,33 @@ check("wire: late-window wired in main, header + label print, "
       f"label={_wire_src.count('late_window_label(')}")
 
 
+# Protected holds on the wire board (2026-12-27): the trade board
+# read protected_holds.md, the wire board never did — a held player
+# could be named the DROP on every ranked line. A hold is Wesley's
+# explicit instruction, stronger than insurance: no whole-bench
+# fallback naming him.
+_held = {"name": "Held Guy", "pos": "WR", "weighted_volume": 0.0,
+         "hold": {"date": "2026-12-27"}}
+_free = {"name": "Free Guy", "pos": "RB", "weighted_volume": 5.0}
+_insur = {"name": "Cover Guy", "pos": "RB", "weighted_volume": 1.0,
+          "insurance": "Starter [!Out]"}
+check("wire: protected hold never named the drop, even cheapest",
+      wb.pick_drop([_held, _free], "WR")["name"] == "Free Guy")
+check("wire: all-held bench -> no drop (no whole-bench fallback)",
+      wb.pick_drop([_held], "WR") is None
+      and wb.pick_drop([dict(_held), dict(_held, name="Held2")],
+                       "RB") is None)
+check("wire: hold excluded, insurance whole-bench fallback intact",
+      wb.pick_drop([_held, _insur], "RB")["name"] == "Cover Guy")
+check("wire: holds wired in main (loader, annotation, section, "
+      "table flag)",
+      _wire_src.count("load_protected_holds(") == 1
+      and _wire_src.count('entry["hold"] = holds.get(pid)') == 1
+      and "=== PROTECTED HOLDS" in _wire_src
+      and "[HOLD — protected since" in _wire_src
+      and "no droppable bench — empty or all held" in _wire_src)
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")
