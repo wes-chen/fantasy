@@ -134,7 +134,16 @@ section surfaces the best such FAs beyond the printed top N with
 ADD/DROP priced. Annotation only, never a rank input — the value
 is posture-dependent (underdog variance / late-inactive cover /
 nothing if decided), chat prices it; missing or past kickoff =
-no label, never invented.
+no label, never invented. Protected holds (2026-12-27 mirror of
+the trade board — the wire board never read `protected_holds.md`,
+so a held player could be named the DROP on every ranked line):
+`pick_drop` never names a held player, no whole-bench fallback
+(unlike insurance — a hold is Wesley's explicit instruction);
+an all-held bench prices as "no droppable bench", the DROP
+PROTECTION table flags `[HOLD — protected since ..., not a
+drop]`, and a `=== PROTECTED HOLDS ===` section prints each
+hold's live status (HOLDING/GONE) so stale rows surface Monday
+too.
 
 League IDs: snapusa `1320161122837368832` (14-team, Superflex, full PPR),
 weekend warriors `1379714328738955264` (4-team, 1-QB, half-PPR).
