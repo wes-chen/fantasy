@@ -20,11 +20,14 @@ job-back, shared tb.stale_q_full_role on wire + trade boards) in
 his team's latest played week has his job back, so
 his backup gets no boost and no evaluating-heir multiplier, printed
 `[BENEFICIARY STALE: ... played W.. — no boost]`; Out/Doubtful/IR
-and Q-but-missed/exited-early keep the boost); W15-17 opponents each graded by defense-vs-position
+and Q-but-missed/exited-early keep the boost); remaining W15-17 opponents each graded by defense-vs-position
 (DvP, 2026-12-14 streaming rule — Sleeper pts_ppr mapped to the
 defense faced via nflverse schedule, last 6 weeks recency-weighted
 0.5->1.0, points allowed/game; rank #1/32 = most allowed = best
-matchup, printed per week as `(TE DvP #28/32)`; W15 rank is a
+matchup, printed per week as `(TE DvP #28/32)`; past playoff weeks
+are dropped on both boards (2026-12-28 — the Week 17 board keyed
+its DvP multiplier and G5 average off already-played W15 games;
+`tb.remaining_playoff_weeks`), so the first remaining week's rank is a
 tiebreaker multiplier bounded x1.05..x0.95, volume stays primary
 and DvP alone never reorders across a >~10% volume gap; missing
 schedule/stats = no grade, x1.0, never invented); efficiency-gap
@@ -162,7 +165,7 @@ positions), top-FA line, and both sides of a proposal row, and 2+ players
 on the same current/future bye carry a `[BYE-STACK W..]` warning right in
 the roster lines; the bye-week audit likewise lists upcoming weeks only —
 and, from Week 5, G5 playoff-schedule tags `[P+]`/`[P-]` weighting the
-W15-17 slate x0.9-1.1). K and DEF get their own roster lines, priced by
+remaining playoff slate x0.9-1.1). K and DEF get their own roster lines, priced by
 FantasyPros ROS rank like the waiver lines (#30); every roster line (all six positions)
 and every hole-creating line carries the player's Sleeper injury
 designation as `[!STATUS]` (2026-11-04 mirror of the swap-row tag); a defense renders as
