@@ -4908,7 +4908,9 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
     # the swap-section note above is.
     _g5roster = _wk >= 5 and "(unavailable this run" not in _g1sec
     _g5wide = _wk >= 8 and tag == "weekend-warriors"
-    _g5note = ("G5: deltas use playoff-weighted values (W15-17 SOS "
+    _g5lbl = (f"W{max(15, _wk)}-18" if max(15, _wk) < 18
+              else f"W{max(15, _wk)}")
+    _g5note = (f"G5: deltas use playoff-weighted values ({_g5lbl} SOS "
                + ("x0.7-1.3, E12 endgame ceiling mode" if _g5wide
                   else "x0.9-1.1") + ")")
     check(f"{tag}: G5 swap note gated (present iff Week>=5 with data)",
@@ -4916,7 +4918,8 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
           f"week={_wk} deadline={_dl} suppressed={_supp} "
           f"expected={_g5expect} note={_g5note}")
     check(f"{tag}: G5 roster legend gated with the weights",
-          ("[P+]/[P-]: playoff-weeks (W15-17) schedule soft/brutal" in out)
+          (f"[P+]/[P-]: playoff-weeks ({_g5lbl}) schedule soft/brutal"
+           in out)
           == _g5roster,
           f"week={_wk} roster-expected={_g5roster}")
     # G6: the section always prints a body (backup lines or a marked stub),
@@ -7223,6 +7226,26 @@ check("wire: DvP annotate grades W15-17, mult keys off W15",
       and _dvp_cand[0]["dvp_mult"] == 1.05
       and "W15 vs IND (TE DvP #1/2)" in wb.fmt_dvp_sched(_dvp_cand[0])
       and "W17 BYE" in wb.fmt_dvp_sched(_dvp_cand[0]))
+# Remaining-weeks truncation (2026-12-28): in Week 17 the multiplier
+# keyed off the already-played W15 opponent on both boards.
+check("playoff weeks: past weeks dropped, full slate before W15",
+      tb.remaining_playoff_weeks(14, 15, last=17) == [15, 16, 17]
+      and tb.remaining_playoff_weeks(16, 15, last=17) == [16, 17]
+      and tb.remaining_playoff_weeks(17, 15, last=17) == [17]
+      and tb.remaining_playoff_weeks(18, 15, last=17) == []
+      and tb.remaining_playoff_weeks(17) == [17, 18]
+      and tb.remaining_playoff_weeks(19) == [])
+_dvp_w17 = wb.annotate_dvp(
+    [{"name": "W17only", "pos": "TE", "team": "TEN"}],
+    {"TEN": [(17, "CIN")]}, _dvp_ranks)
+check("wire: W17-only grades key mult off W17, label spans remaining",
+      _dvp_w17[0]["dvp_mult"] == 0.95
+      and wb.fmt_dvp_sched(_dvp_w17[0]).startswith(" W17: W17 vs CIN")
+      and "W15" not in wb.fmt_dvp_sched(_dvp_w17[0]))
+check("playoff weeks: both boards wire remaining weeks in main",
+      "remaining_playoff_weeks(nfl_week, 15, last=17)"
+      in open("bin/wire_board.py").read()
+      and "tuple(_pweeks)" in open("bin/trade_board.py").read())
 check("wire: DvP missing schedule -> no grade, x1.0, no crash",
       _dvp_cand[1]["dvp_mult"] == 1.0
       and wb.fmt_dvp_sched(_dvp_cand[1]) == ""
