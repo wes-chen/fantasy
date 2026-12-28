@@ -170,6 +170,12 @@ starts/sits (`swap_delta(..., inj_of=...)`; no `inj_of` = bare names;
 Out can show — names why he is cheap), and divergence lines (legend
 line). Questionable is playable; worse is E5-discounted in deltas.
 
+Playoff weeks on both boards are remaining-only
+(`tb.remaining_playoff_weeks(nfl_week, pstart, last)`; wire last=17,
+trade last=18): past playoff weeks never weight a claim or delta
+(2026-12-28 — W15 priced Week 17 decisions). Legends print the
+remaining span (e.g. `W17-18`), never a hardcoded W15-17.
+
 Waiver P-tag: `ptag_of()` appends G5 `[P+ soft]`/`[P- brutal]` to
 top-FA segments and skill suggested ADDs (K/DEF no-op); narrow band
 >=1.05/<=0.95, wide >=1.10/<=0.90, extreme slates only; never moves
