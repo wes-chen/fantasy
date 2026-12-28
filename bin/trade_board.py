@@ -511,6 +511,15 @@ def low_signal_lateral(mine_disp, theirs_disp, delta, mine_val, theirs_val):
     return ""
 
 
+def remaining_playoff_weeks(nfl_week, pstart=15, last=18):
+    """Playoff weeks still ahead: pstart..last, past weeks dropped
+    (2026-12-28 — in Week 17 both boards still weighted matchups by
+    the already-played W15 opponent: wire DvP multiplier keyed off
+    W15, G5 averaged W15-18. A played game cannot change a claim).
+    Before the playoffs this is the full slate; after `last`, []."""
+    return [w for w in range(pstart, last + 1) if w >= nfl_week]
+
+
 def g5_active(nfl_week, pweight):
     """G5 playoff-schedule weight gate (ADV-FF-13): active from Week 5 (the
     season-clock point where playoff weeks start mattering in deals), and
@@ -2071,10 +2080,14 @@ def main():
     # share + snap% are the route proxies, never synthesized.
     nfl_usage, pweight, nfl_depth, nfl_err, nvp = {}, {}, {}, None, {}
     _wide = False  # E12: widened below only when the nflverse fetch lands
+    _pstart = (league.get("settings") or {}).get("playoff_week_start") or 15
+    _pweeks = remaining_playoff_weeks(nfl_week, _pstart)
+    _g5_lbl = (f"W{_pweeks[0]}-{_pweeks[-1]}" if len(_pweeks) > 1
+               else f"W{_pweeks[0]}" if _pweeks
+               else "no remaining playoff weeks")
     try:
         nvp = fi.nflverse_paths(keys=("stats", "snaps", "games", "depth"))
         nfl_usage = fi.load_usage(nvp["stats"], nvp["snaps"])
-        _pstart = (league.get("settings") or {}).get("playoff_week_start") or 15
         _pteams = {k: (v["team"], v["pos"]) for k, v in nfl_usage.items()}
         # E12 endgame (from Week 8): the small league sends everyone to the
         # playoffs, so its rankings shift to playoff-week ceiling — the
@@ -2082,7 +2095,7 @@ def main():
         # board keeps the balanced band (regular season still matters).
         _wide = (nfl_week >= 8 and num_teams <= 6)
         pweight = fi.playoff_multipliers(nvp["games"], nvp["stats"], _pteams,
-                                         tuple(range(_pstart, 19)), wide=_wide)
+                                         tuple(_pweeks), wide=_wide)
         nfl_depth = fi.parse_depth_charts(nvp["depth"])
     except Exception as e:  # noqa: BLE001 - degraded paths below
         nfl_err = str(e)[:140]
@@ -2508,7 +2521,7 @@ def main():
     my_lineup_ids = {x["id"] for x in my_lineup}
     print("=== YOUR ROSTER (by value) ===")
     if pw_active:
-        print("  [P+]/[P-]: playoff-weeks (W15-17) schedule soft/brutal — "
+        print(f"  [P+]/[P-]: playoff-weeks ({_g5_lbl}) schedule soft/brutal — "
               f"swap deltas below use playoff-weighted values ({_g5_range}"
               + (", E12 endgame ceiling mode" if _wide else "")
               + "; waiver ADDs carry the same tag)")
@@ -2849,7 +2862,7 @@ def main():
               "already discounted in the delta)")
         if pw_active:
             print(f"  G5: deltas use playoff-weighted values "
-                  f"(W15-17 SOS {_g5_range}"
+                  f"({_g5_lbl} SOS {_g5_range}"
                   + (", E12 endgame ceiling mode" if _wide else "") + ")")
         my_need = need_score(me)
 
