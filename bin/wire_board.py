@@ -29,8 +29,10 @@ Ranking rules, from the season's waiver lessons:
      flag prints [BENEFICIARY STALE: ... played W.. — no
      boost] so chat can override on fresh news; it never silently
      disappears.
-  3. Playoff schedule: W15-17 opponents from nflverse games.csv via
-     fi.load_playoff_opponents, each graded by DvP (rule 10).
+  3. Playoff schedule: remaining W15-17 opponents from nflverse
+     games.csv via fi.load_playoff_opponents (past playoff weeks
+     dropped, tb.remaining_playoff_weeks — 2026-12-28), each graded
+     by DvP (rule 10).
   4. Drop cost: Wesley's lowest-volume bench player at/near the position,
      with his last-3 lines (Peterson/Bane lesson: price the drop side).
      Same-position preference is bounded (x2/3 discount = at most a
@@ -115,13 +117,14 @@ Ranking rules, from the season's waiver lessons:
  10. Defense-vs-position (DvP) matchup grade (2026-12-14, Wesley:
      "analyze who is getting the most fantasy points against a
      specific team — the same strategy for streaming"). Each
-     candidate's W15-17 opponents print with their DvP rank for his
+     candidate's remaining W15-17 opponents print with their DvP rank
      position (#1/32 = most PPR points allowed to the position =
      best matchup; Helm vs IND / Tremble vs CIN was the live
      question). Computed from Sleeper weekly pts_ppr mapped to the
      defense faced via the nflverse schedule, last 6 stat weeks,
      recency-weighted (0.5 oldest -> 1.0 newest), points allowed
-     per game. Tiebreaker only: the W15 rank scales score by
+     per game. Tiebreaker only: the first remaining week's rank
+     scales score by
      dvp_multiplier, bounded +-5% (rank 1 x1.05, rank 32 x0.95) —
      volume trend stays primary and DvP alone never reorders
      across a >~10% volume gap. Missing schedule/stats degrade to
@@ -231,7 +234,8 @@ DEFAULT_CONSENSUS = os.path.expanduser(
 CONSENSUS_ENGINE_TOP = 5   # engine top-N absent from crowd = DISAGREE
 CONSENSUS_CROWD_TOP = 10   # crowd name outside engine top-N = DISAGREE
 # Defense-vs-position (rule 10): last 6 stat weeks, recency-weighted
-# oldest -> newest; W15 rank adjusts score by at most +-5%.
+# oldest -> newest; first remaining playoff week's rank adjusts
+# score by at most +-5% (past weeks dropped, 2026-12-28).
 DVP_WEEKS = 6
 DVP_WEIGHTS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
 DVP_MAX_ADJ = 0.05
@@ -498,8 +502,9 @@ def annotate_dvp(candidates, playoff_opps, ranks):
     playoff_opps: {team: [(week, opp_or_None)]} (nflverse abbrevs);
     ranks: dvp_ranks output. dvp_grades = [(week, opp, rank, n)]
     with rank/n None when ungraded (bye or missing data). The
-    multiplier keys off the FIRST listed week (W15, the streaming
-    week); no grade there -> x1.0, never invented."""
+    multiplier keys off the FIRST listed week (the first remaining
+    playoff week — callers pass remaining weeks only, so a played
+    W15 never prices a Week 17 claim); no grade -> x1.0."""
     for c in candidates:
         team = NFLVERSE_TEAM.get(c.get("team"), c.get("team"))
         grades = []
@@ -515,8 +520,9 @@ def annotate_dvp(candidates, playoff_opps, ranks):
 
 
 def fmt_dvp_sched(c):
-    """' W15-17: W15 vs IND (TE DvP #28/32), ...' from dvp_grades.
-    Bye prints BYE; ungraded opponent prints bare; no grades -> ''."""
+    """' W16-17: W16 vs IND (TE DvP #28/32), ...' from dvp_grades —
+    label spans the graded (remaining) weeks only. Bye prints BYE;
+    ungraded opponent prints bare; no grades -> ''."""
     grades = c.get("dvp_grades") or []
     if not grades:
         return ""
@@ -529,7 +535,9 @@ def fmt_dvp_sched(c):
                          f"#{rank}/{n})")
         else:
             parts.append(f"W{wk} vs {opp}")
-    return " W15-17: " + ", ".join(parts)
+    lbl = (f"W{grades[0][0]}-{grades[-1][0]}" if len(grades) > 1
+           else f"W{grades[0][0]}")
+    return f" {lbl}: " + ", ".join(parts)
 
 
 def efficiency_detail(pos, lines, snaps):
@@ -1270,7 +1278,7 @@ def main():
     if games is not None:
         try:
             playoff_opps, _missing = fi.load_playoff_opponents(
-                games, [15, 16, 17])
+                games, tb.remaining_playoff_weeks(nfl_week, 15, last=17))
         except Exception:
             playoff_opps = {}
         # DvP (rule 10): last 6 stat weeks; reuse the 3 already
@@ -1404,13 +1412,15 @@ def main():
     priority = tb.reset_waiver_priority(rosters, a.me)
     now_ms = int(time.time() * 1000)
 
+    _dvp_weeks = tb.remaining_playoff_weeks(nfl_week, 15, last=17)
+    _dvp_lbl = f"W{_dvp_weeks[0]}" if _dvp_weeks else "no remaining"
     print(f"=== WIRE BOARD — {league.get('name')} (NFL Week {nfl_week}) ===")
     print("Ranked by recency-weighted volume (targets+carries, QB "
           "pass+rush att), beneficiary x1.25 (freshness-gated: a "
           "Questionable starter who played a full role last week "
           "earns his backup no boost), NFL-motivation proxy "
           "(evaluating heir x1.10 / non-heir x0.95, rest-risk x0.92), "
-          "DvP matchup tiebreaker (W15 opponent points allowed to "
+          f"DvP matchup tiebreaker ({_dvp_lbl} opponent points allowed to "
           "position, last 6 weeks recency-weighted; #1/32 = most "
           "allowed = best matchup, x1.05..x0.95), efficiency-gap "
           "discount (rule 11: <0.7 pts/touch on >=12 touches with "
