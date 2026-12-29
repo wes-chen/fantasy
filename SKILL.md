@@ -137,7 +137,18 @@ section surfaces the best such FAs beyond the printed top N with
 ADD/DROP priced. Annotation only, never a rank input — the value
 is posture-dependent (underdog variance / late-inactive cover /
 nothing if decided), chat prices it; missing or past kickoff =
-no label, never invented. Protected holds (2026-12-27 mirror of
+no label, never invented. Lineup-real tag (2026-12-29,
+Dec 28 Lane-vs-QB lesson — board top was committee volume bench-only
+behind Gibbs/Jacobs/Javonte/Bigsby while Allar priced against the
+marginal starter displaced, Restrepo in SUPER_FLEX, not the slot
+incumbent): every ranked/late-window line re-solves the volume-optimal
+lineup (league roster_positions, last-3 weighted volume QB-scaled,
+hurt/IR excluded, tie loses) with the candidate added and tags
+`[LINEUP: starts over <marginal starter> by last-3 volume]` /
+`[LINEUP: bench-only ...; bar is <name>]` / fills-empty-slot.
+Annotation only, never a rank input — volume is not a projection, and
+bench-only can still be the right insurance/contingency claim; chat
+prices that. Protected holds (2026-12-27 mirror of
 the trade board — the wire board never read `protected_holds.md`,
 so a held player could be named the DROP on every ranked line):
 `pick_drop` never names a held player, no whole-bench fallback
