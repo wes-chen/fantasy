@@ -185,6 +185,20 @@ Ranking rules, from the season's waiver lessons:
      posture-dependent — underdog variance, late-inactive cover,
      or nothing when the matchup is decided — so chat prices it.
      Missing/past kickoff = no label, never invented.
+ 15. Lineup-real tag (2026-12-29, Dec 28 Lane-vs-QB lesson): volume
+     rank alone does not say whether an add would ever start — the
+     Dec 28 board's top names were committee volume bench-only
+     behind Gibbs/Jacobs/Javonte/Bigsby, while the claim that
+     mattered (Allar) priced against the marginal starter displaced
+     (Restrepo in SUPER_FLEX), not the slot incumbent. Each ranked
+     line re-solves Wesley's volume-optimal lineup (league
+     roster_positions, last-3 weighted volume, QB scaled, hurt/IR
+     excluded) with the candidate added and tags [LINEUP: starts
+     over <marginal starter>] or [LINEUP: bench-only; bar is
+     <name>]. Annotation only, never a rank input: last-3 volume
+     is not a projection (Douglas lesson), and bench-only can
+     still be the right claim for insurance/contingency/late
+     window — the tag prices the start, chat prices the rest.
 
 Usage:
   wire_board.py [--league <id>] [--me <user_id>] [--top N]
@@ -1121,6 +1135,89 @@ def late_window_candidates(ranked, kickoffs, printed, now_ms,
     return out
 
 
+# Rule 15: lineup-real tag. Slot eligibility for the positions the
+# wire board carries (K/DEF never candidates, slots ignored).
+SLOT_ELIGIBLE = {
+    "QB": ("QB",), "RB": ("RB",), "WR": ("WR",), "TE": ("TE",),
+    "FLEX": ("RB", "WR", "TE"),
+    "WRRB_FLEX": ("RB", "WR"), "REC_FLEX": ("WR", "TE"),
+    "SUPER_FLEX": ("QB", "RB", "WR", "TE"),
+}
+
+
+def _lineup_value(entry):
+    return (entry.get("weighted_volume") or 0) * POS_SCALE.get(
+        entry.get("pos"), 1.0)
+
+
+def lineup_pool(roster_table):
+    """My players who could actually start: active roster (not IR),
+    wire positions, not Out/IR/Doubtful/Suspended (a hurt starter's
+    past volume must not set the bar an add has to beat — he scores
+    zero while out). Questionable stays: he may play."""
+    return [e for e in roster_table
+            if e.get("role") != "IR" and e.get("pos") in POSITIONS
+            and (e.get("injury") or "") not in HURT]
+
+
+def optimal_lineup(pool, slots):
+    """Volume-optimal assignment {slot_index: entry} — exact DP over
+    filled-slot masks (<= ~9 slots, ~25 players, trivial). Slots may
+    stay empty. Strict > on improvement, pool order preserved, so a
+    candidate appended last never displaces a starter on a tie: he
+    must beat the marginal starter, not match him."""
+    slots = [s for s in slots if s in SLOT_ELIGIBLE]
+    dp = {0: (0.0, {})}
+    for entry in pool:
+        val = _lineup_value(entry)
+        if val <= 0:
+            continue
+        for mask, (total, assign) in list(dp.items()):
+            for i, slot in enumerate(slots):
+                if mask & (1 << i) or entry.get("pos") not in \
+                        SLOT_ELIGIBLE[slot]:
+                    continue
+                nmask = mask | (1 << i)
+                if nmask not in dp or total + val > dp[nmask][0]:
+                    dp[nmask] = (total + val,
+                                 {**assign, i: entry})
+    return max(dp.values(), key=lambda t: t[0])[1]
+
+
+def lineup_label(candidate, pool, slots):
+    """'[LINEUP: starts over X (6.8) by last-3 volume]' /
+    '[LINEUP: bench-only by last-3 volume; bar is X (6.8)]' /
+    fills-empty-slot variant; '' when no slot model (missing
+    roster_positions or candidate eligible nowhere) — never
+    invented. Raw weighted volume both sides (beneficiary/motivation
+    boosts are rank inputs, not lineup evidence)."""
+    slots = [s for s in (slots or []) if s in SLOT_ELIGIBLE]
+    if not slots or not any(candidate.get("pos") in SLOT_ELIGIBLE[s]
+                            for s in slots):
+        return ""
+    base = optimal_lineup(pool, slots)
+    with_c = optimal_lineup(list(pool) + [candidate], slots)
+    if any(e is candidate for e in with_c.values()):
+        displaced = [e for e in base.values()
+                     if not any(e is x for x in with_c.values())]
+        if displaced:
+            # The marginal starter: cheapest man the re-solve drops.
+            m = min(displaced, key=_lineup_value)
+            return (f"[LINEUP: starts over {m['name']} "
+                    f"({_lineup_value(m):.1f}) by last-3 volume]")
+        slot = slots[next(i for i, e in with_c.items()
+                          if e is candidate)]
+        return (f"[LINEUP: starts — fills empty {slot} slot "
+                f"by last-3 volume]")
+    bars = [e for i, e in base.items()
+            if candidate.get("pos") in SLOT_ELIGIBLE[slots[i]]]
+    if not bars:
+        return "[LINEUP: bench-only by last-3 volume]"
+    m = min(bars, key=_lineup_value)
+    return (f"[LINEUP: bench-only by last-3 volume; "
+            f"bar is {m['name']} ({_lineup_value(m):.1f})]")
+
+
 def _drop_score(b):
     """Trend+level drop ranking, lowest drops first. Entries without
     trend annotation (legacy/test dicts) read flat/unprotected.
@@ -1481,6 +1578,9 @@ def main():
             drop_txt = " DROP (no droppable bench — empty or all held)"
         return drop_txt
 
+    _lineup_pool = lineup_pool(roster_table)
+    _lineup_slots = league.get("roster_positions") or []
+
     def _candidate_line(c, prefix):
         tag = _path_tag(c["pid"], c["team"])
         bene = (f" [BENEFICIARY: {c['beneficiary']} out]"
@@ -1496,6 +1596,7 @@ def main():
         late = late_window_label(
             kickoffs.get(NFLVERSE_TEAM.get(c["team"], c["team"])),
             now_ms)
+        lineup = lineup_label(c, _lineup_pool, _lineup_slots)
         return (f"{prefix}{c['name']} ({c['pos']},{c['team']})"
                 f"{injury_tag(c)} "
                 f"score {c['score']:.1f} "
@@ -1503,6 +1604,7 @@ def main():
                 f"[{fmt_lines(c['lines'])}]{fmt_efficiency(c)}"
                 f"{bene}{motiv} {tag}{fmt_dvp_sched(c)}"
                 + (f" {late}" if late else "")
+                + (f" {lineup}" if lineup else "")
                 + f"{fmt_consensus(c)} |{_drop_txt(c)}")
 
     for i, c in enumerate(ranked[:a.top], 1):
