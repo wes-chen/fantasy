@@ -4099,9 +4099,12 @@ for league, tag in ((SNAPUSA, "snapusa"), (WW, "weekend-warriors")):
                                          "depth"))
         _uspt = fi.load_usage(_nvppt["stats"], _nvppt["snaps"])
         _tept = {k: (v["team"], v["pos"]) for k, v in _uspt.items()}
+        # Remaining weeks only, like the board (2026-12-28): the
+        # full W15-18 recompute diverged once Week 17 arrived and
+        # past weeks dropped out of the engine's average.
         _pwpt = fi.playoff_multipliers(
             _nvppt["games"], _nvppt["stats"], _tept,
-            tuple(range(_pspt, 19)),
+            tuple(tb.remaining_playoff_weeks(_wkpt, _pspt)),
             wide=(_wkpt >= 8 and tag == "weekend-warriors"))
         _activept = tb.g5_active(_wkpt, _pwpt)
 
@@ -7657,6 +7660,65 @@ check("wire: holds wired in main (loader, annotation, section, "
       and "=== PROTECTED HOLDS" in _wire_src
       and "[HOLD — protected since" in _wire_src
       and "no droppable bench — empty or all held" in _wire_src)
+
+
+# Lineup-real tag (2026-12-29, Dec 28 Lane-vs-QB lesson): volume
+# rank never said whether an add would start; the claim prices
+# against the marginal starter displaced in a full re-solve, not
+# the slot incumbent. Annotation only, never a rank input.
+_lu_slots = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX",
+             "SUPER_FLEX", "K", "DEF", "BN"]
+_lu_pool = wb.lineup_pool([
+    {"name": "Dak", "pos": "QB", "weighted_volume": 30,
+     "role": "starter", "injury": ""},
+    {"name": "Gibbs", "pos": "RB", "weighted_volume": 20,
+     "role": "starter", "injury": ""},
+    {"name": "Jacobs", "pos": "RB", "weighted_volume": 18,
+     "role": "starter", "injury": "Questionable"},
+    {"name": "Javonte", "pos": "RB", "weighted_volume": 14,
+     "role": "bench", "injury": ""},
+    {"name": "WR1", "pos": "WR", "weighted_volume": 12,
+     "role": "starter", "injury": ""},
+    {"name": "WR2", "pos": "WR", "weighted_volume": 10,
+     "role": "starter", "injury": ""},
+    {"name": "Restrepo", "pos": "WR", "weighted_volume": 6.8,
+     "role": "bench", "injury": ""},
+    {"name": "Loveland", "pos": "TE", "weighted_volume": 8,
+     "role": "starter", "injury": ""},
+    {"name": "HurtRB", "pos": "RB", "weighted_volume": 25,
+     "role": "starter", "injury": "Out"},
+    {"name": "IRWR", "pos": "WR", "weighted_volume": 22,
+     "role": "IR", "injury": "IR"}])
+check("wire: lineup pool excludes hurt/IR, keeps Questionable",
+      [e["name"] for e in _lu_pool] == [
+          "Dak", "Gibbs", "Jacobs", "Javonte", "WR1", "WR2",
+          "Restrepo", "Loveland"])
+check("wire: QB add starts over marginal SF starter, not QB1",
+      wb.lineup_label({"name": "Allar", "pos": "QB",
+                       "weighted_volume": 28},
+                      _lu_pool, _lu_slots)
+      == "[LINEUP: starts over Restrepo (6.8) by last-3 volume]")
+check("wire: committee volume is bench-only, bar named; tie loses",
+      wb.lineup_label({"name": "CommitteeRB", "pos": "RB",
+                       "weighted_volume": 5.0},
+                      _lu_pool, _lu_slots)
+      == ("[LINEUP: bench-only by last-3 volume; "
+          "bar is Restrepo (6.8)]")
+      and "bench-only" in wb.lineup_label(
+          {"name": "TieWR", "pos": "WR", "weighted_volume": 6.8},
+          _lu_pool, _lu_slots))
+check("wire: empty slot fills, missing slot model -> no label",
+      wb.lineup_label({"name": "X", "pos": "RB",
+                       "weighted_volume": 9}, [], _lu_slots)
+      == "[LINEUP: starts — fills empty RB slot by last-3 volume]"
+      and wb.lineup_label({"name": "X", "pos": "RB",
+                           "weighted_volume": 9},
+                          _lu_pool, []) == "")
+check("wire: lineup tag wired in candidate line, rank untouched",
+      _wire_src.count("lineup_label(") == 2
+      and _wire_src.count("_lineup_pool = lineup_pool(roster_table)") == 1
+      and "[LINEUP:" in _wire_src,
+      f"label={_wire_src.count('lineup_label(')}")
 
 
 # Projection logger (2026-12-27): fail-loud + schema invariants.
