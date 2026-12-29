@@ -22,6 +22,7 @@ from snapshot_core import (  # noqa: E402
     capture_snapshot, check_storage, row_eligibility, write_snapshot)
 
 KICKOFF = "2099-09-13T17:00:00Z"
+SCHEDULE_AS_OF = "2099-09-13T06:00:00Z"
 
 
 def games(**kickoffs):
@@ -51,7 +52,7 @@ FIXTURE = {
              row("P003", "LATE", None), row("P004", "UNKNOWN", 7.25)]}
 
 
-def build(start, end, schedule=None, rows=None):
+def build(start, end, schedule=None, rows=None, as_of=SCHEDULE_AS_OF):
     """Capture made-up rows with the clock reading start, then end."""
     clock = [datetime.fromisoformat(t) for t in (start, end)]
     with mock.patch.object(snapshot_core, "_utc_now", side_effect=clock):
@@ -59,7 +60,8 @@ def build(start, end, schedule=None, rows=None):
             lambda: copy.deepcopy(FIXTURE["rows"]) if rows is None else rows,
             season=FIXTURE["season"], week=FIXTURE["week"],
             source=FIXTURE["source"],
-            schedule=FIXTURE["schedule"] if schedule is None else schedule)
+            schedule=FIXTURE["schedule"] if schedule is None else schedule,
+            schedule_as_of=as_of)
 
 
 class CutoffTests(unittest.TestCase):
@@ -117,6 +119,69 @@ class CutoffTests(unittest.TestCase):
         self.assertEqual(manifest["label_withheld_for"], [])
 
 
+class ScheduleAgeTests(unittest.TestCase):
+    """A schedule nobody can vouch for makes nothing pregame."""
+
+    START, END = "2099-09-13T16:00:00Z", "2099-09-13T16:05:00Z"
+
+    def capture(self, as_of):
+        return build(self.START, self.END, schedule=games(EARLY=KICKOFF),
+                     rows=full_game("EARLY"), as_of=as_of)
+
+    def test_current_schedule_is_trusted_up_to_the_limit(self):
+        for as_of in (self.START, SCHEDULE_AS_OF, "2099-09-11T16:05:00Z"):
+            with self.subTest(as_of=as_of):
+                manifest, _ = self.capture(as_of)
+                self.assertEqual(manifest["label"], "pre-kickoff")
+                self.assertEqual(manifest["schedule_as_of"], as_of)
+
+    def test_doubtful_schedule_makes_every_row_ineligible(self):
+        for as_of, reason in (
+                ("2099-09-11T16:04:59Z", "schedule_out_of_date"),
+                ("2099-09-01T00:00:00Z", "schedule_out_of_date"),
+                ("2099-09-13T16:00:01Z", "schedule_age_unknown"),
+                (None, "schedule_age_unknown")):
+            with self.subTest(as_of=as_of):
+                manifest, rows = self.capture(as_of)
+                self.assertEqual(manifest["label"], "not-pre-kickoff")
+                self.assertEqual(manifest["label_withheld_for"],
+                                 [reason, "ineligible_rows"])
+                self.assertEqual(manifest["eligible_rows"], 0)
+                self.assertEqual(manifest["schedule_as_of"], as_of)
+                for r in rows:
+                    self.assertFalse(r["pre_kickoff_eligible"])
+                    self.assertEqual(r["eligibility_reason"], reason)
+
+    def test_schedule_can_go_out_of_date_before_the_details(self):
+        clock = [datetime.fromisoformat(t) for t in (
+            self.START, self.END, self.END, "2099-09-13T16:06:00Z")]
+        with mock.patch.object(snapshot_core, "_utc_now", side_effect=clock):
+            manifest, _ = capture_snapshot(
+                lambda: full_game("EARLY"), season="2099", week=1, source="x",
+                schedule=games(EARLY=KICKOFF),
+                schedule_as_of="2099-09-11T16:05:00Z", fetch_details=dict)
+        self.assertEqual(manifest["label"], "pre-kickoff")
+        self.assertEqual(manifest["details"]["pre_kickoff_games"], [])
+
+    def test_age_must_be_given_and_valid_before_fetching(self):
+        fetch = mock.Mock()
+        run = {"season": "2099", "week": 1, "source": "x",
+               "schedule": games(EARLY=KICKOFF)}
+        with self.assertRaises(TypeError):
+            capture_snapshot(fetch, **run)
+        for bad in ("2099-09-13T06:00:00", "yesterday", 0, ""):
+            with self.subTest(as_of=bad), self.assertRaises(ValueError):
+                capture_snapshot(fetch, schedule_as_of=bad, **run)
+        fetch.assert_not_called()
+
+    def test_later_edit_of_the_age_is_caught(self):
+        manifest, rows = self.capture("2099-09-01T00:00:00Z")
+        manifest["schedule_as_of"] = SCHEDULE_AS_OF
+        with tempfile.TemporaryDirectory() as out_dir:
+            with self.assertRaises(InvalidSnapshotError):
+                write_snapshot(out_dir, manifest, rows)
+
+
 class ScheduleTests(unittest.TestCase):
     def test_bad_schedules_rejected_before_fetching(self):
         good = games(EARLY=KICKOFF)
@@ -132,7 +197,8 @@ class ScheduleTests(unittest.TestCase):
             with self.subTest(schedule=schedule), \
                     self.assertRaises(ValueError):
                 capture_snapshot(fetch, season="2099", week=1, source="x",
-                                 schedule=schedule)
+                                 schedule=schedule,
+                                 schedule_as_of=SCHEDULE_AS_OF)
             fetch.assert_not_called()
 
 
@@ -245,7 +311,8 @@ class TimestampTests(unittest.TestCase):
             fetch = mock.Mock()
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 capture_snapshot(fetch, season="2099", week=1, source="fake",
-                                 schedule=games(EARLY=bad))
+                                 schedule=games(EARLY=bad),
+                                 schedule_as_of=SCHEDULE_AS_OF)
             fetch.assert_not_called()
 
     def test_offsets_compare_as_instants(self):
@@ -257,10 +324,11 @@ class TimestampTests(unittest.TestCase):
             KICKOFF)[0])
 
     def test_same_instant_gives_one_run_id(self):
-        def build(start, end, schedule=FIXTURE["schedule"]):
+        def build(start, end, schedule=FIXTURE["schedule"],
+                  as_of=SCHEDULE_AS_OF):
             return snapshot_core._build_snapshot(
                 season="2099", week=1, source="fake", captured_start_at=start,
-                captured_end_at=end, schedule=schedule,
+                captured_end_at=end, schedule=schedule, schedule_as_of=as_of,
                 rows=copy.deepcopy(FIXTURE["rows"]))
 
         first, first_rows = build("2099-09-13T16:00:00Z",
@@ -269,7 +337,8 @@ class TimestampTests(unittest.TestCase):
                           LATE="2099-09-13T20:25:00.000+00:00", UNKNOWN=None)
         second, second_rows = build("2099-09-13T16:00:00+00:00",
                                     "2099-09-13T09:05:00.500000-07:00",
-                                    schedule=respelled)
+                                    schedule=respelled,
+                                    as_of="2099-09-12T23:00:00.000-07:00")
         self.assertEqual(first, second)
         self.assertEqual(first_rows, second_rows)
 
@@ -288,7 +357,8 @@ class ClockTests(unittest.TestCase):
 
     def capture(self, fetch, schedule=None):
         return capture_snapshot(fetch, season="2099", week=1, source="fake",
-                                schedule=schedule or games(EARLY=KICKOFF))
+                                schedule=schedule or games(EARLY=KICKOFF),
+                                schedule_as_of=SCHEDULE_AS_OF)
 
     def fetch_taking(self, **duration):
         def fetch():
@@ -313,6 +383,7 @@ class ClockTests(unittest.TestCase):
             capture_snapshot(self.fetch_taking(seconds=1), season="2099",
                              week=1, source="fake",
                              schedule=games(EARLY=KICKOFF),
+                             schedule_as_of=SCHEDULE_AS_OF,
                              captured_end_at="2099-09-13T16:00:00Z")
         self.assertFalse(hasattr(snapshot_core, "build_snapshot"))
 
@@ -338,7 +409,8 @@ class ClockTests(unittest.TestCase):
 
         manifest, _ = capture_snapshot(
             self.fetch_taking(seconds=30), season="2099", week=1,
-            source="fake", fetch_details=slow_details, schedule=games(
+            source="fake", fetch_details=slow_details,
+            schedule_as_of=SCHEDULE_AS_OF, schedule=games(
                 EARLY=KICKOFF, LATER="2099-09-13T20:25:00Z"))
         self.assertEqual(manifest["captured_end_at"], "2099-09-13T16:59:30Z")
         self.assertEqual(manifest["eligible_rows"], 12)
@@ -358,7 +430,7 @@ class RealClockTests(unittest.TestCase):
 
         manifest, _ = capture_snapshot(
             fetch, season="2099", week=1, source="fake",
-            schedule=games(EARLY=KICKOFF))
+            schedule=games(EARLY=KICKOFF), schedule_as_of=None)
         start, end = (datetime.fromisoformat(manifest[k]) for k in
                       ("captured_start_at", "captured_end_at"))
         self.assertLessEqual(start, seen[0])
@@ -642,15 +714,36 @@ class WriteTests(unittest.TestCase):
                 self.write()
         self.assertEqual(self.files(), {})
 
-    def test_storage_check_leaves_nothing_behind(self):
+    def test_linked_folder_gets_nothing(self):
+        elsewhere = os.path.join(self.tmp.name, "elsewhere")
+        os.mkdir(elsewhere)
+        for target in (elsewhere, os.path.join(self.tmp.name, "gone")):
+            os.symlink(target, self.runs)
+            with self.subTest(target=target):
+                for attempt in (self.write,
+                                lambda: check_storage(self.tmp.name)):
+                    with self.assertRaisesRegex(OSError, "runs is a link"):
+                        attempt()
+                self.assertEqual(os.listdir(elsewhere), [])
+                self.assertFalse(os.path.lexists(
+                    os.path.join(self.tmp.name, "gone")))
+            os.unlink(self.runs)
+
+    def test_storage_check_leaves_only_empty_folders(self):
         out_dir = os.path.join(self.tmp.name, "new")
+
+        def left():
+            return [(name, os.listdir(os.path.join(out_dir, name)))
+                    for name in sorted(os.listdir(out_dir))]
+
+        empty = [("raw", []), ("runs", [])]
         check_storage(out_dir)
-        self.assertEqual(os.listdir(out_dir), [])
+        self.assertEqual(left(), empty)
         with mock.patch.object(snapshot_core.os, "link",
                                side_effect=PermissionError("not supported")):
             with self.assertRaises(PermissionError):
                 check_storage(out_dir)
-        self.assertEqual(os.listdir(out_dir), [])
+        self.assertEqual(left(), empty)
 
     def test_simultaneous_writers_leave_one_intact_run(self):
         context = multiprocessing.get_context("fork")

@@ -6,7 +6,9 @@ private sanctum repo (#14, PR #32). No network code, stdlib only.
 
   1. Cutoff: a row is pre-kickoff eligible only if the fetch completed
      strictly before a known kickoff. Late, spanning, exactly-at and
-     unknown-schedule captures are ineligible.
+     unknown-schedule captures are ineligible. So is everything captured
+     with a schedule that is out of date or of unknown age, because its
+     kickoffs may have moved.
   2. Clock: capture_snapshot reads the time around the fetch itself.
      Nothing takes a capture time from the caller.
   3. Preservation: run_id is a content hash, and files are created once
@@ -14,6 +16,8 @@ private sanctum repo (#14, PR #32). No network code, stdlib only.
   4. Missing vs zero: null with status "unavailable" is distinct from a
      real 0.
   5. Label: derived from eligibility and coverage, never supplied.
+  6. Place: files go into real folders under the one chosen. A link in
+     place of such a folder is refused, because it could lead anywhere.
 """
 import hashlib
 import json
@@ -21,9 +25,11 @@ import math
 import os
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 SCHEMA_VERSION = "projections-1"
+SCHEDULE_MAX_AGE = timedelta(hours=48)  # kickoffs get moved
+FOLDERS = ("raw", "runs")
 
 _CLOCK = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]"
 _TIMESTAMP = re.compile(
@@ -92,6 +98,21 @@ def row_eligibility(captured_start_at, captured_end_at, kickoff_at):
     if end == kickoff:
         return False, "completed_at_kickoff_not_before"
     return False, "completed_after_kickoff"
+
+
+def schedule_doubt(schedule_as_of, captured_start_at, captured_end_at):
+    """Why the schedule's kickoffs can't be relied on, or None if they can.
+
+    schedule_as_of is when the schedule was obtained. None, or a time after
+    the capture began, means nobody knows how old it is.
+    """
+    if schedule_as_of is None:
+        return "schedule_age_unknown"
+    as_of = parse_ts(schedule_as_of, "schedule_as_of")
+    if as_of > parse_ts(captured_start_at, "captured_start_at"):
+        return "schedule_age_unknown"
+    age = parse_ts(captured_end_at, "captured_end_at") - as_of
+    return "schedule_out_of_date" if age > SCHEDULE_MAX_AGE else None
 
 
 STATUSES = ("ok", "unavailable")
@@ -187,7 +208,8 @@ def _coverage(schedule, rows):
 
 
 def _build_snapshot(*, season, week, source, captured_start_at,
-                    captured_end_at, schedule, rows, details=None):
+                    captured_end_at, schedule, schedule_as_of, rows,
+                    details=None):
     """Validate + annotate rows; derive label; compute immutable run_id.
 
     Private: it believes the times it is given. capture_snapshot is the
@@ -199,6 +221,9 @@ def _build_snapshot(*, season, week, source, captured_start_at,
     captured_start_at = utc_text(parse_ts(captured_start_at, "captured_start_at"))
     captured_end_at = utc_text(parse_ts(captured_end_at, "captured_end_at"))
     schedule = normalize_schedule(schedule)
+    if schedule_as_of is not None:
+        schedule_as_of = utc_text(parse_ts(schedule_as_of, "schedule_as_of"))
+    doubt = schedule_doubt(schedule_as_of, captured_start_at, captured_end_at)
     _validate_run(season, week, source)
     _validate_rows(rows)
     annotated = []
@@ -206,6 +231,8 @@ def _build_snapshot(*, season, week, source, captured_start_at,
         kickoff = schedule.get(row["game_id"], {}).get("kickoff_at")
         eligible, reason = row_eligibility(
             captured_start_at, captured_end_at, kickoff)
+        if doubt:
+            eligible, reason = False, doubt
         annotated.append({**row, "kickoff_at": kickoff,
                           "pre_kickoff_eligible": eligible,
                           "eligibility_reason": reason})
@@ -217,12 +244,13 @@ def _build_snapshot(*, season, week, source, captured_start_at,
         "captured_start_at": captured_start_at,
         "captured_end_at": captured_end_at,
         "schedule": schedule,
+        "schedule_as_of": schedule_as_of,
         "eligible_rows": sum(r["pre_kickoff_eligible"] for r in annotated),
         "total_rows": len(annotated),
         "details": details,
     }
     manifest["coverage"] = _coverage(schedule, annotated)
-    reasons = []
+    reasons = [doubt] if doubt else []
     if manifest["eligible_rows"] < manifest["total_rows"]:
         reasons.append("ineligible_rows")
     if manifest["coverage"]["missing_team_positions"]:
@@ -248,7 +276,7 @@ def timed(fetch):
 
 
 def capture_snapshot(fetch, *, season, week, source, schedule,
-                     fetch_details=None):
+                     schedule_as_of, fetch_details=None):
     """Run fetch() between two clock reads and build the snapshot.
 
     The only public way to make a snapshot. There is no argument for the
@@ -256,13 +284,17 @@ def capture_snapshot(fetch, *, season, week, source, schedule,
     make every request itself and return finished rows as a list; a
     generator is refused, because it would do its work after the second
     clock read. The schedule is checked first, so a bad one fails before
-    any request instead of throwing away what was fetched.
+    any request instead of throwing away what was fetched. schedule_as_of is
+    when the schedule was obtained, or None if that isn't known; without a
+    recent one the data is kept, but no row counts as pregame.
 
     fetch_details runs afterwards on its own clock, so a slow extra source
     can't push the projections past kickoff. Its result is stored under
     "details" with the games that hadn't kicked off when it finished.
     """
     schedule = normalize_schedule(schedule)
+    if schedule_as_of is not None:
+        parse_ts(schedule_as_of, "schedule_as_of")
     _validate_run(season, week, source)
     rows, started, ended = timed(fetch)
     _validate_rows(rows)
@@ -276,10 +308,13 @@ def capture_snapshot(fetch, *, season, week, source, schedule,
             "pre_kickoff_games": sorted(
                 game_id for game_id, game in schedule.items()
                 if row_eligibility(details_started, details_ended,
-                                   game["kickoff_at"])[0])}
+                                   game["kickoff_at"])[0]
+                and not schedule_doubt(schedule_as_of, details_started,
+                                       details_ended))}
     return _build_snapshot(
         season=season, week=week, source=source, captured_start_at=started,
-        captured_end_at=ended, schedule=schedule, rows=rows, details=details)
+        captured_end_at=ended, schedule=schedule,
+        schedule_as_of=schedule_as_of, rows=rows, details=details)
 
 
 class InvalidSnapshotError(ValueError):
@@ -302,7 +337,8 @@ def _check_intact(manifest, rows):
         rebuilt = _build_snapshot(
             **{field: manifest[field] for field in (
                 "season", "week", "source", "captured_start_at",
-                "captured_end_at", "schedule", "details")},
+                "captured_end_at", "schedule", "schedule_as_of",
+                "details")},
             rows=[{k: v for k, v in row.items() if k not in DERIVED_FIELDS}
                   for row in rows])
         same = _canonical(rebuilt) == _canonical([manifest, rows])
@@ -357,15 +393,36 @@ def create_file(path, content):
         os.unlink(tmp)
 
 
+def folder_path(out_dir, name):
+    """out_dir/name, which must be a real folder or not exist yet.
+
+    A link is refused wherever it leads, so files can't end up outside the
+    folder that was checked.
+    """
+    path = os.path.join(out_dir, name)
+    if os.path.islink(path):
+        raise NotADirectoryError(f"{name} is a link, not a folder")
+    if os.path.lexists(path) and not os.path.isdir(path):
+        raise NotADirectoryError(f"{name} is not a folder")
+    return path
+
+
+def open_folder(out_dir, name):
+    """Create out_dir/name if needed and return its path."""
+    path = folder_path(out_dir, name)
+    os.makedirs(path, exist_ok=True)
+    return folder_path(out_dir, name)
+
+
 def check_storage(out_dir):
     """Raise OSError now if out_dir can't take a snapshot.
 
     Called before a request, because a pregame response can't be fetched
     again after kickoff.
     """
-    os.makedirs(out_dir, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out_dir, prefix=".check-") as probe:
-        create_file(os.path.join(probe, "probe"), b"")
+    for path in [open_folder(out_dir, name) for name in FOLDERS]:
+        with tempfile.TemporaryDirectory(dir=path, prefix=".check-") as probe:
+            create_file(os.path.join(probe, "probe"), b"")
 
 
 def write_snapshot(out_dir, manifest, rows):
@@ -380,7 +437,7 @@ def write_snapshot(out_dir, manifest, rows):
     ConflictingRunError if the run_id is taken by different content. No
     failure changes a file that was already there.
     """
-    runs_dir = os.path.join(out_dir, "runs")
+    runs_dir = folder_path(out_dir, "runs")
     try:
         _check_intact(manifest, rows)
     except InvalidSnapshotError as exc:
@@ -401,7 +458,7 @@ def write_snapshot(out_dir, manifest, rows):
             manifest, indent=1, sort_keys=True, allow_nan=False)
             + "\n").encode()),
     ]
-    os.makedirs(runs_dir, exist_ok=True)
+    open_folder(out_dir, "runs")
     for path, content in files:
         existing = _read_bytes(path)
         if existing is not None and existing != content:

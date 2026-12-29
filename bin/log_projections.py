@@ -14,7 +14,10 @@ source and private storage (sanctum #14).
     log_projections.py --season 2026 --week 17 --out-dir ~/private/projections
     log_projections.py ... --live
 
---out-dir must be outside this repository, which is public. A live run adds:
+--out-dir must be outside this repository, which is public, and outside any
+other git checkout. raw/ and runs/ in it must be real folders, not links.
+Whether that place is private is for whoever picks it to check. A live run
+adds:
 
     raw/<time>-<hash>.json          the provider's response, byte for byte
     raw/<time>-<hash>.receipt.json  its url, times, size and sha256
@@ -22,8 +25,11 @@ source and private storage (sanctum #14).
     runs/<run_id>.manifest.json     label, coverage, schedule, game lines
 
 Nothing is ever overwritten. snapshot_core.py reads the clock around the
-fetch and decides per game whether a row counts as pregame. The raw response
-is saved before it is parsed, so a malformed feed can still be recovered.
+fetch and decides per game whether a row counts as pregame. Nothing does if
+the --games file was last modified more than 48 hours ago, because kickoffs
+get moved. That time is all it goes by, so download the file again rather
+than copying an old one. The raw response is saved before it is parsed, so a
+malformed feed can still be recovered.
 
 Exit 0: both teams in every game still to come have a projection at each
 position. A particular missing player can't be detected, because there is no
@@ -57,7 +63,6 @@ STAT_KEYS = ["pts_ppr", "pts_half_ppr", "pts_std", "pass_att", "pass_yd",
              "rec_tgt", "rec", "rec_yd", "rec_td", "fum_lost",
              "fgm", "xpm", "sack", "int", "def_td", "pts_allow"]
 SLEEPER_TEAM = {"LA": "LAR"}  # nflverse -> Sleeper
-SCHEDULE_MAX_AGE_HOURS = 48  # kickoffs get moved; an old file has old times
 
 
 def load_schedule(games_gz, season, week):
@@ -114,8 +119,7 @@ def fetch_raw(url, out_dir):
     receipt = {"url": url, "captured_start_at": started,
                "captured_end_at": ended, "server_date": server_date,
                "bytes": len(body), "sha256": digest}
-    raw_dir = os.path.join(out_dir, "raw")
-    os.makedirs(raw_dir, exist_ok=True)
+    raw_dir = core.open_folder(out_dir, "raw")
     stamp = started.replace("-", "").replace(":", "")
     base = os.path.join(raw_dir, f"{stamp}-{digest[:16]}")
     core.create_file(base + ".json", body)
@@ -190,6 +194,7 @@ def pull_lines(games_gz, season, week, by_team):
 
 
 def schedule_file(games_gz):
+    """Which schedule file this is, and when it was last modified."""
     with open(games_gz, "rb") as fh:
         digest = hashlib.sha256(fh.read()).hexdigest()
     modified = datetime.fromtimestamp(os.path.getmtime(games_gz), timezone.utc)
@@ -198,7 +203,10 @@ def schedule_file(games_gz):
 
 def capture(out_dir, season, week, games_gz):
     """One live capture. Returns (manifest, write_snapshot result)."""
+    used = schedule_file(games_gz)
     schedule, by_team = load_schedule(games_gz, season, week)
+    if schedule_file(games_gz) != used:
+        raise RuntimeError("the schedule file changed while it was read")
     seen = {}
 
     def fetch():
@@ -210,14 +218,28 @@ def capture(out_dir, season, week, games_gz):
         return rows
 
     def details():
-        return {"projections": seen, "schedule_file": schedule_file(games_gz),
+        return {"projections": seen, "schedule_file": used,
                 "game_lines": pull_lines(games_gz, season, week, by_team),
                 "player_props": "unavailable: no free source"}
 
     manifest, rows = core.capture_snapshot(
         fetch, season=season, week=week, source=SOURCE, schedule=schedule,
-        fetch_details=details)
+        schedule_as_of=used["modified_at"], fetch_details=details)
     return manifest, core.write_snapshot(out_dir, manifest, rows)
+
+
+def schedule_problem(as_of, started, ended):
+    """One line on a schedule that can't be relied on, or None."""
+    doubt = core.schedule_doubt(as_of, started, ended)
+    if not doubt:
+        return None
+    if doubt == "schedule_out_of_date":
+        age = core.parse_ts(ended, "end") - core.parse_ts(as_of, "as of")
+        doubt = ("schedule is out of date, last modified "
+                 f"{age.total_seconds() / 3600:.1f} hours before")
+    else:
+        doubt = "schedule has a modified time in the future"
+    return f"{doubt}, so nothing counts as pregame"
 
 
 def problems(manifest):
@@ -240,18 +262,30 @@ def problems(manifest):
     if content["projections"]["unmatched_games"]:
         found.append("not on the schedule as the provider lists it: "
                      + ", ".join(content["projections"]["unmatched_games"]))
-    modified = core.parse_ts(content["schedule_file"]["modified_at"], "file")
-    age = (core.parse_ts(started, "start") - modified).total_seconds() / 3600
-    if age > SCHEDULE_MAX_AGE_HOURS:
-        found.append(f"schedule file is {age:.0f} hours old, so a moved "
-                     "kickoff could be missed")
-    return found
+    stale = schedule_problem(manifest["schedule_as_of"], started, ended)
+    return [stale, *found] if stale else found
 
 
-def in_repo(path):
-    """True if path, links resolved, is inside this public repository."""
+def destination_problem(out_dir):
+    """Why out_dir can't be used, or None. Creates nothing.
+
+    out_dir must have its links resolved. Its folders are checked as well,
+    because they are where the files go. Any git checkout is refused, since
+    another copy of this repository is as public as this one.
+    """
     repo = os.path.realpath(REPO)
-    return os.path.commonpath([repo, os.path.realpath(path)]) == repo
+    for name in core.FOLDERS:
+        try:
+            path = core.folder_path(out_dir, name)
+        except OSError as e:
+            return str(e)
+        if os.path.commonpath([repo, path]) == repo:
+            return "it is inside this public repository"
+        while path != os.path.dirname(path):
+            if os.path.lexists(os.path.join(path, ".git")):
+                return f"it is inside a git checkout, {path}"
+            path = os.path.dirname(path)
+    return None
 
 
 def main(argv=None):
@@ -265,13 +299,14 @@ def main(argv=None):
     ap.add_argument("--live", action="store_true",
                     help="make the requests and store the result")
     a = ap.parse_args(argv)
-    out_dir = os.path.expanduser(a.out_dir)
-    if in_repo(out_dir):
-        print("REFUSED: --out-dir is inside this public repository",
-              file=sys.stderr)
+    out_dir = os.path.realpath(os.path.expanduser(a.out_dir))
+    refused = destination_problem(out_dir)
+    if refused:
+        print(f"REFUSED: can't use {out_dir}: {refused}", file=sys.stderr)
         return 2
     try:
         schedule, _ = load_schedule(a.games, a.season, a.week)
+        modified = schedule_file(a.games)["modified_at"]
     except (OSError, ValueError, KeyError) as e:
         print(f"REFUSED: no usable schedule: {e}", file=sys.stderr)
         return 2
@@ -280,6 +315,10 @@ def main(argv=None):
         print(f"OFF: nothing requested or written. {a.season} week {a.week} "
               f"has {len(schedule)} games, {unknown} without a kickoff time. "
               "--live turns it on.", file=sys.stderr)
+        now = core.utc_text(core._utc_now())
+        stale = schedule_problem(modified, now, now)
+        if stale:
+            print(f"BEFORE A LIVE RUN: {stale}", file=sys.stderr)
         return 2
     try:
         core.check_storage(out_dir)

@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -144,6 +145,70 @@ class LoggerTests(unittest.TestCase):
                 self.assertIn("inside this public repository", self.err)
         self.assert_nothing_happened()
 
+    def test_linked_subfolder_refused_before_any_request(self):
+        elsewhere = os.path.join(self.root, "elsewhere")
+        inside = tempfile.mkdtemp(prefix=".link-target-", dir=SKILL)
+        self.addCleanup(shutil.rmtree, inside)
+        os.mkdir(elsewhere)
+        for folder in ("raw", "runs"):
+            for target in (inside, elsewhere, os.path.join(self.root, "gone")):
+                for flags in ((), ("--live",)):
+                    out_dir = tempfile.mkdtemp(dir=self.root)
+                    os.symlink(target, os.path.join(out_dir, folder))
+                    with self.subTest(folder=folder, target=target,
+                                      flags=flags):
+                        self.assertEqual(
+                            self.run_logger(*flags, out_dir=out_dir), 2)
+                        self.assertIn(f"{folder} is a link", self.err)
+        self.urlopen.assert_not_called()
+        self.assertEqual(os.listdir(inside) + os.listdir(elsewhere), [])
+
+    def test_file_in_place_of_a_subfolder_refused(self):
+        os.mkdir(self.out_dir)
+        with open(os.path.join(self.out_dir, "runs"), "w"):
+            pass
+        for flags in ((), ("--live",)):
+            self.assertEqual(self.run_logger(*flags), 2)
+            self.assertIn("runs is not a folder", self.err)
+        self.urlopen.assert_not_called()
+
+    def test_folder_swapped_for_a_link_during_the_fetch_gets_nothing(self):
+        elsewhere = os.path.join(self.root, "elsewhere")
+        os.mkdir(elsewhere)
+        for folder in ("raw", "runs"):
+            def swap(*args, **kwargs):
+                os.rmdir(os.path.join(out_dir, folder))
+                os.symlink(elsewhere, os.path.join(out_dir, folder))
+                return self.respond(*args, **kwargs)
+
+            out_dir = tempfile.mkdtemp(dir=self.root)
+            self.urlopen.side_effect = swap
+            with self.subTest(folder=folder):
+                self.assertEqual(self.run_logger("--live", out_dir=out_dir), 1)
+                self.assertIn(f"{folder} is a link", self.err)
+                self.assertEqual(os.listdir(elsewhere), [])
+
+    def test_any_git_checkout_refused(self):
+        checkout = os.path.join(self.root, "another-copy")
+        os.makedirs(os.path.join(checkout, ".git"))
+        inner = os.path.join(self.root, "plain", "runs")
+        os.makedirs(os.path.join(inner, ".git"))
+        for out_dir in (checkout, os.path.join(checkout, "data", "new"),
+                        os.path.dirname(inner)):
+            with self.subTest(out_dir=out_dir):
+                self.assertEqual(self.run_logger("--live", out_dir=out_dir), 2)
+                self.assertIn("inside a git checkout", self.err)
+        self.assert_nothing_happened()
+
+    def test_this_repository_as_a_subfolder_refused(self):
+        repo = os.path.join(self.root, "home", "raw")
+        os.makedirs(repo)
+        with mock.patch.object(lp, "REPO", repo):
+            self.assertEqual(self.run_logger(
+                "--live", out_dir=os.path.dirname(repo)), 2)
+        self.assertIn("inside this public repository", self.err)
+        self.assert_nothing_happened()
+
     def test_no_schedule_no_request(self):
         self.write_games(OTHER_WEEK)
         self.assertEqual(self.run_logger("--live"), 2)
@@ -243,11 +308,52 @@ class LoggerTests(unittest.TestCase):
         self.assertEqual({r["game_id"] for r in rows
                           if r["pre_kickoff_eligible"]}, {"2099_17_CCC_LA"})
 
-    def test_old_schedule_file_is_reported(self):
-        self.set_clock(WEDNESDAY, schedule_age=timedelta(hours=72))
+    def test_old_schedule_makes_nothing_pregame(self):
+        self.set_clock(WEDNESDAY, schedule_age=timedelta(hours=49))
         self.assertEqual(self.run_logger("--live"), 1)
-        self.assertIn("schedule file is 72 hours old", self.err)
-        self.assertEqual(len(self.runs()), 1)
+        self.assertIn("schedule is out of date", self.err)
+        [(manifest, rows)] = self.runs()
+        self.assertEqual(manifest["label"], "not-pre-kickoff")
+        self.assertIn("schedule_out_of_date", manifest["label_withheld_for"])
+        self.assertEqual(manifest["eligible_rows"], 0)
+        self.assertEqual(manifest["schedule_as_of"], "2099-12-28T16:00:00Z")
+        self.assertEqual(manifest["details"]["pre_kickoff_games"], [])
+        self.assertEqual({r["eligibility_reason"] for r in rows},
+                         {"schedule_out_of_date"})
+        self.assertEqual(len(self.names("raw")), 2)
+
+    def test_schedule_just_under_the_limit_is_trusted(self):
+        self.set_clock(WEDNESDAY, schedule_age=timedelta(
+            hours=48, seconds=-2))  # the fetch takes two seconds
+        self.assertEqual(self.run_logger("--live"), 0)
+        self.assertEqual(self.runs()[0][0]["label"], "pre-kickoff")
+
+    def test_schedule_from_the_future_makes_nothing_pregame(self):
+        self.set_clock(WEDNESDAY, schedule_age=timedelta(hours=-1))
+        self.assertEqual(self.run_logger("--live"), 1)
+        self.assertIn("modified time in the future", self.err)
+        self.assertEqual(self.runs()[0][0]["eligible_rows"], 0)
+
+    def test_schedule_replaced_while_it_is_read_is_refused(self):
+        load, calls = lp.load_schedule, []
+
+        def swap(*args):
+            result = load(*args)
+            calls.append(args)
+            if len(calls) == 2:  # the capture's own read
+                self.write_games(THURSDAY)
+            return result
+
+        with mock.patch.object(lp, "load_schedule", swap):
+            self.assertEqual(self.run_logger("--live"), 1)
+        self.assertIn("changed while it was read", self.err)
+        self.urlopen.assert_not_called()
+
+    def test_off_mode_reports_an_old_schedule(self):
+        self.set_clock(WEDNESDAY, schedule_age=timedelta(hours=49))
+        self.assertEqual(self.run_logger(), 2)
+        self.assertIn("schedule is out of date", self.err)
+        self.assert_nothing_happened()
 
     # Missing data is recorded, not hidden.
 
