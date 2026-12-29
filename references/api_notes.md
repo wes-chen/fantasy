@@ -598,6 +598,28 @@ value flips with matchup posture, so chat prices it. Missing or
 already-passed kickoff = no label and no section entry, never
 invented.
 
+## Wire-board lineup-real tag
+
+`lineup_label()` / `optimal_lineup()` / `lineup_pool()` in
+`bin/wire_board.py` (2026-12-29, rule 15; Dec 28 Lane-vs-QB
+lesson): volume rank never said whether an add would start — the
+Dec 28 snapusa top was committee volume bench-only behind
+Gibbs/Jacobs/Javonte/Bigsby, while the Allar claim priced against
+Restrepo, the marginal starter in SUPER_FLEX, not Dak. Each
+ranked/late-window line re-solves Wesley's volume-optimal lineup
+exact-DP over league `roster_positions` (FLEX/SUPER_FLEX
+eligibility, last-3 weighted volume with QB x0.5, hurt/IR excluded
+so a past-volume Out starter never sets the bar, Questionable
+kept, candidate must beat the marginal starter — a tie is
+bench-only) and tags `[LINEUP: starts over <name> (value) by
+last-3 volume]`, `[LINEUP: bench-only by last-3 volume; bar is
+<name> (value)]`, or fills-empty-slot. Raw volume both sides:
+beneficiary/motivation boosts are rank inputs, not lineup
+evidence. Annotation only, never a rank input — last-3 volume is
+not a projection (Douglas lesson) and bench-only can still be
+the right insurance/contingency/late-window claim. Missing
+`roster_positions` = no label, never invented.
+
 ## Detail Files
 
 - `references/api_notes_history.md` — dated live cases behind each
