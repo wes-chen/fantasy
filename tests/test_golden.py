@@ -7545,15 +7545,22 @@ check("wire: 1-QB league suppresses QB insurance (stream-QB "
           rostered={"cook", "dak", "wr1"},
           my_ids={"cook", "dak", "wr1"}, qb=False)]
       == ["James Cook III"])
-# Already insured / Q starter (rule 12 owns it) / bench / rostered
-# heir: no pitch.
+# Already insured / fresh-Q or Doubtful starter (rule 12 owns it)
+# / bench / rostered heir: no pitch. Fresh Q = missed/limited
+# last played (2 rush att here); the stale-Q shape pitches below.
 check("wire: insurance pitch suppressed when heir mine, starter "
-      "Q, starter benched, or heir rostered elsewhere",
+      "fresh-Q/Doubtful, starter benched, or heir rostered",
       wb.healthy_insurance(
           _ins_roster[:1], _ins_players, _ins_stats,
           rostered={"cook", "ty"}, my_ids={"cook", "ty"}) == []
       and wb.healthy_insurance(
           [dict(_ins_roster[0], injury="Questionable")],
+          _ins_players,
+          {15: {"cook": {"gp": 1, "off_snp": 10, "rush_att": 2},
+                "ty": {"gp": 1, "off_snp": 17, "rush_att": 2}}},
+          rostered={"cook"}, my_ids={"cook"}) == []
+      and wb.healthy_insurance(
+          [dict(_ins_roster[0], injury="Doubtful")],
           _ins_players, _ins_stats,
           rostered={"cook"}, my_ids={"cook"}) == []
       and wb.healthy_insurance(
@@ -7575,13 +7582,29 @@ check("wire: insurance heir floor — depth-4 zero-volume no, "
                              "snaps": 28})
       and wb.insurance_heir({"add_eligible": True, "depth": 2,
                              "snaps": None}))
+# Stale-Q starter (2026-12-30, queued Dec 22): Q tag + full role
+# last played (Cook 15 rush att W15) pitches like healthy, flagged
+# stale-tag — rule 12 waits for inactives, after fresh news has
+# repriced/claimed the heir. Fresh Q above stays rule 12 only.
+_stale_ins = wb.healthy_insurance(
+    [dict(_ins_roster[0], injury="Questionable")],
+    _ins_players, _ins_stats,
+    rostered={"cook"}, my_ids={"cook"})
+check("wire: stale-Q starter pitches heir flagged stale-tag; "
+      "healthy row carries no stale note",
+      [(r["name"], r["heir"]["name"]) for r in _stale_ins]
+      == [("James Cook III", "Ty Johnson")]
+      and "tag may be stale" in (_stale_ins[0]["stale_note"] or "")
+      and all(r["stale_note"] is None for r in _ins))
 check("wire: insurance adds wired once in main, header + flag + "
       "drop-cost guard print",
       _wire_src.count("healthy_insurance(") == 2
       and "=== INSURANCE ADDS" in _wire_src
       and "[INSURANCE ADD]" in _wire_src
       and "DROP COSTS MORE VOLUME THAN HEIR" in _wire_src
-      and '"SUPER_FLEX" in' in _wire_src,
+      and '"SUPER_FLEX" in' in _wire_src
+      and "team_played=team_played" in _wire_src
+      and "pre-emptive pitch" in _wire_src,
       f"count={_wire_src.count('healthy_insurance(')}")
 
 
