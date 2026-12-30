@@ -576,7 +576,16 @@ Absorber ranking is shared with rule 12 via `_absorbers()` so the
 two audits never name different heirs. Live Dec 22: snapusa no
 pitch (healthy QB heirs rostered/not clear, RB starters Q -> rule
 12); WW three RB pitches (Brooks/Ty Johnson/Emmett Johnson), QB
-pitch suppressed.
+pitch suppressed. Stale-Q extension (2026-12-30, queued Dec 22):
+a Questionable starter who played a full role in his team's latest
+played week (rule 2 freshness gate, `team_played` threaded through
+like rule 12) pitches like a healthy starter, row flagged
+`[!Questionable — STALE TAG? ...; pre-emptive pitch, file before
+fresh news reprices the heir]` — rule 12's if-ruled-out add only
+fires at inactives, after the heir is repriced or claimed (Dec 29
+Winston named 8:21am PT, taken 8:48am). Fresh Q (missed/limited
+last played, or no played week to verify) and Doubtful stay rule 12
+only, so the same heir is never double-pitched.
 
 ## Wire-board late-window optionality
 
