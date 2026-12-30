@@ -169,7 +169,18 @@ Ranking rules, from the season's waiver lessons:
      <=2, or >=20 snaps last played — depth order alone misranks
      Pacheco-shape heirs) is a free agent, pitch ADD heir / DROP
      priced bench, flagged [INSURANCE ADD] so it never reads as a
-     volume add: it pays only if the starter sits.
+     volume add: it pays only if the starter sits. Stale-Q starters
+     count as healthy here (2026-12-30, queued Dec 22): a
+     Questionable tag on a starter who played a full role in his
+     team's latest played week (rule 2 freshness gate) is not a
+     live contingency — rule 12's if-ruled-out line waits for
+     inactives, by which time fresh news has repriced the heir or
+     an opponent has claimed him (Dec 29 Winston shape: named
+     8:21am, taken 8:48am). The pitch prints flagged stale-tag,
+     pre-emptive: file before the news, or consciously wait. A
+     fresh Q (missed/limited last played) stays rule 12 only —
+     its heir is already pitched as the if-ruled-out add, and a
+     second pitch would double-name the same move.
  14. Late-window optionality (2026-12-26, Dec 24 TeSlaa lesson):
      Wesley picked Isaac TeSlaa over a higher-volume Sunday option
      for Monday-night optionality — cover for a Questionable
@@ -955,26 +966,49 @@ def insurance_heir(absorber):
 
 
 def healthy_insurance(roster_table, players, weekly_stats, rostered,
-                      my_ids, qb=True):
+                      my_ids, qb=True, team_played=None):
     """Rule 13 pitch rows: healthy QB/RB starters whose clear heir
     is a free agent and no eligible absorber is already mine
-    (already insured = no pitch; Q/Doubtful starters belong to
-    rule 12, Out/IR to the beneficiary boost). One row per
+    (already insured = no pitch; fresh Q/Doubtful starters belong
+    to rule 12, Out/IR to the beneficiary boost). A stale-Q
+    starter (Questionable tag, full role in his team's latest
+    played week — rule 2 freshness gate, 2026-12-30) pitches
+    like a healthy one, row carrying stale_note: rule 12's
+    if-ruled-out add waits for inactives, after fresh news has
+    repriced or claimed the heir, so the insurance decision is
+    pre-emptive file-now vs consciously wait. Fresh Q (missed or
+    limited last played, or no played week to verify) never
+    pitches here — rule 12 already names that heir. One row per
     starter, heir deduped. Pitch only — the caller prices the
     drop and flags it [INSURANCE ADD]; ranking is untouched.
     qb=False suppresses QB pitches: in a 1-QB league Wesley
     streams QB and never rosters a backup (2026-10-02 standing
     call), so a QB2 handcuff pitch there is a trap; Superflex
-    QB insurance is the live case."""
+    QB insurance is the live case. team_played mirrors
+    questionable_cover (latest PLAYED week decides staleness)."""
     rostered = {str(p) for p in (rostered or ())}
     my_ids = {str(p) for p in (my_ids or ())}
     rows, pitched = [], set()
     for e in roster_table or []:
         if e.get("role") != "starter":
             continue
-        if (e.get("injury") or ""):
-            continue  # Q/D -> rule 12; Out/IR -> beneficiary
         pos, team = e.get("pos"), e.get("team")
+        stale_note = None
+        injury = e.get("injury") or ""
+        if injury == "Questionable":
+            detail = {"label": f"{e.get('name')} [!Questionable]",
+                      "starter_id": str(e.get("pid")),
+                      "status": "Questionable", "team": team}
+            fresh, note = beneficiary_freshness(
+                detail, weekly_stats, pos,
+                team_played=(team_played or {}).get(team, set())
+                if team_played is not None else None)
+            if fresh or not note:
+                continue  # fresh Q -> rule 12 owns the heir
+            stale_note = note.replace("— no boost",
+                                      "— tag may be stale")
+        elif injury:
+            continue  # Doubtful -> rule 12; Out/IR -> beneficiary
         if pos not in INSURANCE_ADD_POSITIONS or not team:
             continue
         if pos == "QB" and not qb:
@@ -991,7 +1025,8 @@ def healthy_insurance(roster_table, players, weekly_stats, rostered,
             continue
         pitched.add(heir["pid"])
         rows.append({"pid": str(e.get("pid")), "name": e.get("name"),
-                     "pos": pos, "team": team, "heir": heir})
+                     "pos": pos, "team": team, "heir": heir,
+                     "stale_note": stale_note})
     return rows
 
 
@@ -1728,14 +1763,15 @@ def main():
     # and flagged so it never reads as a volume add.
     insurance = healthy_insurance(
         roster_table, players, weekly_stats, rostered, my_ids,
-        qb="SUPER_FLEX" in (league.get("roster_positions") or []))
+        qb="SUPER_FLEX" in (league.get("roster_positions") or []),
+        team_played=team_played)
     print()
-    print("=== INSURANCE ADDS — healthy QB/RB starters, FA "
+    print("=== INSURANCE ADDS — healthy/stale-Q QB/RB starters, FA "
           "handcuff pitch (pays only if the starter sits) ===")
     if not insurance:
-        print("(no healthy QB/RB starter with an unrostered "
-              "clear heir — already insured or heir rostered "
-              "elsewhere)")
+        print("(no healthy/stale-Q QB/RB starter with an "
+              "unrostered clear heir — already insured or heir "
+              "rostered elsewhere)")
     for row in insurance:
         heir = row["heir"]
         kick = fmt_kickoff(
@@ -1767,8 +1803,12 @@ def main():
                         f"{injury_tag(drop)}{flags}")
         else:
             drop_txt = " (no droppable bench — empty or all held)"
+        starter_tag = (f"[!Questionable — STALE TAG? "
+                       f"{row['stale_note']}; pre-emptive pitch, "
+                       f"file before fresh news reprices the heir]"
+                       if row.get("stale_note") else "healthy")
         print(f"[INSURANCE ADD] {row['name']} ({row['pos']},"
-              f"{row['team']}) healthy — ADD {heir['name']} "
+              f"{row['team']}) {starter_tag} — ADD {heir['name']} "
               f"({heir['pos']},{heir['team']}){injury_tag(heir)} "
               f"{snaps}, wvol {heir['weighted_volume']:.1f} "
               f"[{fmt_lines(heir['lines'])}]{drop_txt} "
