@@ -121,11 +121,18 @@ flagged. Insurance adds for healthy starters (2026-12-22,
 Wesley's Dec 19 call): an `=== INSURANCE ADDS ===` section pitches
 the FA handcuff of each healthy QB/RB starter (WR/TE targets
 redistribute — no single heir) when no eligible absorber is already
-mine and the heir is the clear next man up (depth <=2 or >=20 snaps
+mine and the clear next man up (depth <=2 or >=20 snaps
 last played), ADD/DROP priced and flagged `[INSURANCE ADD]` — pays
 only if the starter sits, never a volume add or rank input. QB
 pitches only in Superflex (1-QB streams QB, never rosters a backup);
-a drop costing more volume than the heir gains is flagged.
+a drop costing more volume than the heir gains is flagged. Stale-Q
+starters pitch like healthy ones (2026-12-30, queued Dec 22): a
+Questionable tag after a full role last played is not a live
+contingency, and rule 12's if-ruled-out add waits until inactives —
+after fresh news reprices or claims the heir (Dec 29 Winston named
+8:21am, taken 8:48am) — so the row prints flagged stale-tag as a
+pre-emptive file-before-the-news pitch; a fresh Q (missed/limited)
+stays rule 12 only, never double-pitched.
 Late-window optionality (2026-12-26, Dec 24 TeSlaa lesson — Wesley
 picked TeSlaa over a higher-volume Sunday option for the Monday
 slot: cover for a Questionable Monday starter + decision after the
