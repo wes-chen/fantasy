@@ -775,8 +775,46 @@ def invalid_ir_occupants(reserve_ids, players):
     return bad
 
 
-def ir_line(ir_names, reserve_slots, reserve_count, invalid=()):
-    """Roster-audit IR line with capacity and a full-IR warning (E13)."""
+# Sleeper reserve eligibility by designation: IR/PUP always qualify; the
+# rest only when the league's reserve_allow_* setting is on. There is no
+# reserve_allow_questionable — a Questionable occupant is ineligible in
+# every league and locks the roster (no adds/claims/lineup moves process
+# until he is activated or dropped; 2026-12-30 Charbonnet case, where the
+# old "Questionable occupants are never flagged" rule hid the lock).
+_IR_ALLOW = {"Out": "reserve_allow_out", "Doubtful": "reserve_allow_doubtful",
+             "Sus": "reserve_allow_sus", "Suspended": "reserve_allow_sus",
+             "NA": "reserve_allow_na", "DNR": "reserve_allow_dnr",
+             "COV": "reserve_allow_cov"}
+
+
+def ir_lock_occupants(reserve_ids, players, settings=None):
+    """Reserve occupants whose designation makes them IR-ineligible.
+
+    Returns [(pid, status)] for occupants WITH a designation that does not
+    qualify (no-designation occupants are invalid_ir_occupants' job).
+    Questionable/Probable never qualify. Out/Doubtful/Sus/NA/DNR/COV
+    qualify only when settings carries the matching reserve_allow_* = 1
+    (snapusa allows Out/Doubtful/Sus; weekend warriors allows none, so
+    even an Out occupant locks there). settings=None/empty = eligibility
+    unverifiable for the allow-gated statuses, so only the
+    never-eligible ones flag — no false lock alarm off missing data.
+    """
+    locked = []
+    for pid in (reserve_ids or []):
+        status = ((players.get(str(pid), {}) or {}).get("injury_status")) or ""
+        if not status or status in ("IR", "PUP"):
+            continue
+        key = _IR_ALLOW.get(status)
+        if key is None:
+            locked.append((str(pid), status))  # Questionable etc: never
+        elif settings and not settings.get(key):
+            locked.append((str(pid), status))
+    return locked
+
+
+def ir_line(ir_names, reserve_slots, reserve_count, invalid=(), locked=()):
+    """Roster-audit IR line with capacity and a full-IR warning (E13).
+    locked = [(name, status)] IR-ineligible occupants (ir_lock_occupants)."""
     slots, open_ = ir_capacity(reserve_slots, reserve_count)
     names = ", ".join(ir_names) if ir_names else "\u2014"
     s = f"  IR: {names} ({len(ir_names)}/{slots} used, {open_} open)"
@@ -791,6 +829,13 @@ def ir_line(ir_names, reserve_slots, reserve_count, invalid=()):
               f"{'him' if n == 1 else 'them'} back to the bench so the slot is "
               f"actually available for injuries (moving alone frees no active "
               f"roster spot)")
+    if locked:
+        who = ", ".join(f"{name} [!{status}]" for name, status in locked)
+        s += (f" — ROSTER LOCKED: {who} {'is' if len(locked) == 1 else 'are'} "
+              f"not IR-eligible in this league, so no add/claim/lineup move "
+              f"processes until {'he is' if len(locked) == 1 else 'they are'} "
+              f"activated to the bench (drop someone if full — never a "
+              f"pending-claim drop leg) or dropped")
     return s
 
 def count_flex_slots(roster_positions):
@@ -2586,10 +2631,13 @@ def main():
         # add until flagged by hand. Same line, no new section header.
         _my_roster = next((r for r in rosters
                            if r.get("roster_id") == my_rid), None) or {}
-        _bad_ir = invalid_ir_occupants(
-            [str(x) for x in (_my_roster.get("reserve") or [])], players)
+        _res_ids = [str(x) for x in (_my_roster.get("reserve") or [])]
+        _bad_ir = invalid_ir_occupants(_res_ids, players)
+        _lock_ir = ir_lock_occupants(_res_ids, players,
+                                     league.get("settings") or {})
         print(ir_line(me["ir"], ir_slots, len(me["ir"]),
-                      invalid=[pname(p) for p in _bad_ir]))
+                      invalid=[pname(p) for p in _bad_ir],
+                      locked=[(pname(pid), st) for pid, st in _lock_ir]))
     print()
     if onblock_raw:
         print("=== PENDING OFFERS (your open offers — ON-BLOCK: never propose) ===")
