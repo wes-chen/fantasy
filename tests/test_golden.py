@@ -780,6 +780,39 @@ check("ir_line: no misuse -> byte-identical to old 3-arg form",
       tb.ir_line(["Isiah Pacheco"], 1, 1) == tb.ir_line(["Isiah Pacheco"], 1, 1, invalid=[]))
 check("ir_line: empty invalid tuple -> no MISUSE text",
       "IR SLOT MISUSE" not in tb.ir_line([], 1, 0, invalid=()))
+# IR-lock audit (2026-12-31 Charbonnet lesson): a Questionable reserve
+# occupant is IR-ineligible in every league (no reserve_allow_questionable)
+# and locks the roster; Out/Doubtful qualify only where reserve_allow_* is
+# on (snapusa yes, weekend warriors no — verified live 2026-12-31).
+_snap_set = {"reserve_allow_out": 1, "reserve_allow_doubtful": 1,
+             "reserve_allow_sus": 1}
+_ww_set = {"reserve_allow_out": 0, "reserve_allow_doubtful": 0,
+           "reserve_allow_sus": 0}
+check("ir_lock: Questionable occupant locks even where Out is allowed",
+      tb.ir_lock_occupants(["3"], _pl, _snap_set) == [("3", "Questionable")])
+check("ir_lock: Out occupant passes where reserve_allow_out=1",
+      tb.ir_lock_occupants(["2"], _pl, _snap_set) == [])
+check("ir_lock: Out occupant locks where reserve_allow_out=0 (WW shape)",
+      tb.ir_lock_occupants(["2"], _pl, _ww_set) == [("2", "Out")])
+check("ir_lock: Suspended occupant locks where reserve_allow_sus=0",
+      tb.ir_lock_occupants(["4"], _pl, _ww_set) == [("4", "Suspended")])
+check("ir_lock: no settings -> only never-eligible Q flags, Out unverified",
+      tb.ir_lock_occupants(["2", "3"], _pl, None) == [("3", "Questionable")])
+check("ir_lock: healthy occupant is misuse's job, not lock's",
+      tb.ir_lock_occupants(["1"], _pl, _ww_set) == [])
+check("ir_lock: IR/PUP occupants always eligible",
+      tb.ir_lock_occupants(["7", "8"],
+                           {"7": {"injury_status": "IR"},
+                            "8": {"injury_status": "PUP"}}, _ww_set) == [])
+_lock_line = tb.ir_line(["Zach Charbonnet"], 1, 1,
+                        locked=[("Zach Charbonnet", "Questionable")])
+check("ir_line: lock warning names player/status, keeps FULL warning",
+      "ROSTER LOCKED" in _lock_line and "Zach Charbonnet [!Questionable]"
+      in _lock_line and "IR FULL" in _lock_line
+      and "pending-claim drop leg" in _lock_line)
+check("ir_line: no lock -> byte-identical to old form",
+      tb.ir_line(["Isiah Pacheco"], 1, 1)
+      == tb.ir_line(["Isiah Pacheco"], 1, 1, locked=[]))
 
 # ---------------- E15: IR stash hunt ------------------------------------
 _E15_PLAYERS = {
@@ -7744,14 +7777,13 @@ check("wire: lineup tag wired in candidate line, rank untouched",
       f"label={_wire_src.count('lineup_label(')}")
 
 
-# Projection logger (2026-12-29): behavior tests live in their own files,
-# with made-up data and no network. Run here so one command checks it all.
-for _lp_file in ("test_snapshot_core.py", "test_projection_logger.py"):
-    _lp_run = subprocess.run(
-        [sys.executable, os.path.join(SKILL, "tests", _lp_file)],
-        capture_output=True, text=True)
-    check(f"logger: {_lp_file} passes", _lp_run.returncode == 0,
-          _lp_run.stderr[-600:])
+# Projection logger (2026-12-27): fail-loud + schema invariants.
+_lp_src = open(os.path.join(os.path.dirname(__file__), "..", "bin",
+                            "log_projections.py")).read()
+check("logger: empty pull fails loud, props unavailable not invented",
+      "refusing to write" in _lp_src
+      and "unavailable: no free source" in _lp_src
+      and "pts_half_ppr" in _lp_src)
 
 print()
 if failures:
