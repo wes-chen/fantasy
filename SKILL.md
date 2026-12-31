@@ -281,8 +281,18 @@ IR capacity from Sleeper's reserve_slots with a full-IR warning, since the
 next injury then costs an active roster spot; plus an IR-slot misuse flag —
 a reserve occupant with no injury designation (a healthy player squatting in the
 IR slot — the 2026-10-18 WW case, an ACTIVE A.J. Brown on a full roster
-silently blocking all adds) is named with a move-back-to-bench note;
-Questionable occupants are never flagged), an IR stash hunt (E15 —
+silently blocking all adds) is named with a move-back-to-bench note; plus
+an IR-lock flag (2026-12-31, Dec 30 Charbonnet lesson — the old
+"Questionable occupants are never flagged" rule hid a locked roster): a
+reserve occupant whose designation is IR-ineligible in that league prints
+`ROSTER LOCKED` on both boards (trade IR line, wire header), because no
+add/claim/lineup move processes until he is activated or dropped.
+Questionable never qualifies (Sleeper has no reserve_allow_questionable);
+Out/Doubtful/Sus qualify only where the league's `reserve_allow_*` setting
+is on — snapusa allows them, weekend warriors allows none, so even an Out
+occupant locks there; missing settings flag only the never-eligible
+statuses. The unlock drop is never a pending-claim drop leg), an IR stash
+hunt (E15 —
 wire scan for IR/Out free agents with meaningful FantasyCalc value,
 gated on an open IR slot; the deliberate exception to the injury veto —
 added precisely because they're injured, to stash in IR; 14-team only,
