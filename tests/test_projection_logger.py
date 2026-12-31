@@ -70,10 +70,17 @@ class LoggerTests(unittest.TestCase):
         for target, name, new in (
                 (snapshot_core, "_utc_now", lambda: self.now),
                 (lp.urllib.request, "urlopen", self.urlopen),
-                (lp.fi, "fetch_week_odds", self.lines)):
+                (lp.fi, "fetch_week_odds", self.lines),
+                (os.path, "lexists", self.lexists)):
             patcher = mock.patch.object(target, name, new)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def lexists(self, path, real=os.path.lexists):
+        """Hide a checkout around the temp folder, so tests pass in one."""
+        outside = not path.startswith(os.path.realpath(self.root) + os.sep)
+        return real(path) and not (
+            outside and os.path.basename(path) == ".git")
 
     def write_games(self, *rows):
         with open(self.games, "w", newline="") as fh:
