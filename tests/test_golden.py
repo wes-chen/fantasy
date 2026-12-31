@@ -7744,13 +7744,14 @@ check("wire: lineup tag wired in candidate line, rank untouched",
       f"label={_wire_src.count('lineup_label(')}")
 
 
-# Projection logger (2026-12-27): fail-loud + schema invariants.
-_lp_src = open(os.path.join(os.path.dirname(__file__), "..", "bin",
-                            "log_projections.py")).read()
-check("logger: empty pull fails loud, props unavailable not invented",
-      "refusing to write" in _lp_src
-      and "unavailable: no free source" in _lp_src
-      and "pts_half_ppr" in _lp_src)
+# Projection logger (2026-12-29): behavior tests live in their own files,
+# with made-up data and no network. Run here so one command checks it all.
+for _lp_file in ("test_snapshot_core.py", "test_projection_logger.py"):
+    _lp_run = subprocess.run(
+        [sys.executable, os.path.join(SKILL, "tests", _lp_file)],
+        capture_output=True, text=True)
+    check(f"logger: {_lp_file} passes", _lp_run.returncode == 0,
+          _lp_run.stderr[-600:])
 
 print()
 if failures:
