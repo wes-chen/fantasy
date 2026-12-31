@@ -1561,6 +1561,22 @@ def main():
     print(f"Full-feed check: {len(feed_ids)} players in W{weeks[0]}-"
           f"W{weeks[-1]} stats feed, {len(ranked)} free agents with "
           f"volume. Waiver priority (reset order): #{priority}.")
+    # IR-lock mirror (2026-12-31): an IR-ineligible reserve occupant
+    # (Questionable never qualifies; Out/Doubtful only where the league's
+    # reserve_allow_* is on) locks the roster — every ADD below is moot
+    # until he is activated or dropped (2026-12-30 Charbonnet case).
+    _lock = tb.ir_lock_occupants(
+        [str(x) for x in ((mine or {}).get("reserve") or [])],
+        players, settings)
+    if _lock:
+        _who = ", ".join(
+            f"{(players.get(pid) or {}).get('full_name') or pid} [!{st}]"
+            for pid, st in _lock)
+        print(f"ROSTER LOCKED: {_who} in the IR slot "
+              f"{'is' if len(_lock) == 1 else 'are'} not IR-eligible in "
+              f"this league — no add/claim processes until activated to "
+              f"the bench (drop someone if full — never a pending-claim "
+              f"drop leg) or dropped. Unlock first, then file.")
     if consensus is not None:
         print("Consensus sentiment annotated (tiebreaker/disagreement "
               "flag only, never rank input).")
