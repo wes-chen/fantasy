@@ -44,6 +44,16 @@ Two fields mislead:
   `settings.reserve_slots` (league count) + each roster's `reserve[]`.
   A player in `players[]` may already be in `reserve[]` (in IR, not on
   the bench); always check `reserve[]` before recommending an IR move.
+- Reserve eligibility is per-league: `settings.reserve_allow_out /
+  _doubtful / _sus / _na / _dnr / _cov` (1 = that designation may sit in
+  reserve; IR/PUP always may). There is no `reserve_allow_questionable` —
+  a Questionable occupant is ineligible everywhere and locks the roster
+  (no moves process until activated/dropped; 2026-12-30 Charbonnet).
+  Verified live 2026-12-31: snapusa out/doubtful/sus/cov = 1, weekend
+  warriors all 0. `tb.ir_lock_occupants()` encodes this; both boards
+  print ROSTER LOCKED. Players DB `injury_status` values seen:
+  IR/PUP/Out/Doubtful/Questionable/NA/Sus/COV (note `Sus`, not
+  `Suspended`, in the DB).
 
 Trending: `GET /v1/players/nfl/trending/add?lookback_hours=24&limit=25`
 is Sleeper-WIDE add counts, not league-specific — a proxy for waiver
