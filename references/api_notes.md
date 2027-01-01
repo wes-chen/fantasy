@@ -269,6 +269,16 @@ skips noted.
 
 ## K/DEF streaming
 
+DEF streamer context (`fi.def_streamer_context()`, 2027-01-01, Dec 31
+Rams/Jacksonville lesson): every DEF surface (roster, top-FA,
+suggested ADD) carries `[STREAM W.. vs OPP: opp last-6g skill PPR/g
+(#rank/32, low=soft), giveaways/g, sacks allowed/g; own last-6g
+takeaways/g, sacks/g]`, from nflverse skill rows only — an offense's
+giveaways/sacks suffered against a defense are that defense's
+takeaways/sacks. Annotation only, never rank/gate input. Current-week
+rows excluded (partial week), bye or missing schedule week = no tag,
+LA/LAR both keyed, points-allowed not in the free feed, never claimed.
+
 Current unit = keeper (`kdef_keeper()`: best FP ROS rank, None last,
 then list order) — never roster order, since K/DEF have no FC value.
 `duplicate_kdef_drops()` shares the helper. Upgrade, forced branches,
