@@ -901,6 +901,100 @@ def defensive_strength(stats_gz):
     return {k: v / max(len(games[k[0]]), 1) for k, v in allowed.items()}
 
 
+def def_streamer_context(stats_gz, games_gz, nfl_week, season="2026",
+                         last_n=6):
+    """{DEF team: [STREAM ...]} matchup/form tag for defense streaming.
+
+    2026-12-31 lesson: a streamer pick named off availability + ROS
+    rank alone (Rams first, then Jacksonville after Wesley forced the
+    analysis) is projection-following, not analysis. The board now
+    prints the inputs that analysis needs on every DEF surface: this
+    week's opponent, that offense's last-`last_n`-games skill PPR/g
+    (ranked, low = soft), giveaways/g and sacks allowed/g, plus the
+    defense's own last-`last_n`-games takeaways/g and sacks/g — both
+    read off the same skill-position rows (an offense's giveaways and
+    sacks suffered against a defense ARE that defense's takeaways and
+    sacks, special-teams plays aside). Annotation only: never a rank
+    or gate input, chat prices it. Current-week rows are excluded (a
+    partial week would distort the form line), a bye or a missing
+    schedule week yields no tag, and points-allowed is not in the
+    free feed so it is never claimed. Keys carry both LA and LAR
+    (nflverse vs Sleeper spelling).
+    """
+    opps, missing = load_playoff_opponents(games_gz, (nfl_week,),
+                                           season=season)
+    if missing:
+        return {}
+
+    def _num(r, k):
+        try:
+            return float(r.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    off, deff = {}, {}  # team -> {week: [ppr, giveaways, sacks]}
+    opener = gzip.open if str(stats_gz).endswith(".gz") else open
+    with opener(stats_gz, "rt") as fh:
+        for r in csv.DictReader(fh):
+            if not _reg_game_row(r):
+                continue
+            if r.get("position") not in ("QB", "RB", "WR", "TE"):
+                continue
+            try:
+                wk = int(r.get("week") or 0)
+            except (TypeError, ValueError):
+                continue
+            if wk >= nfl_week or not r.get("team") \
+                    or not r.get("opponent_team"):
+                continue
+            give = (_num(r, "passing_interceptions")
+                    + _num(r, "fumbles_lost_total"))
+            sacks = _num(r, "sacks_suffered")
+            o = off.setdefault(r["team"], {}).setdefault(
+                wk, [0.0, 0.0, 0.0])
+            o[0] += ppr_points(r)
+            o[1] += give
+            o[2] += sacks
+            d = deff.setdefault(r["opponent_team"], {}).setdefault(
+                wk, [0.0, 0.0, 0.0])
+            d[1] += give
+            d[2] += sacks
+
+    def _recent(by_week):
+        weeks = sorted(by_week)[-last_n:]
+        if not weeks:
+            return None
+        return (len(weeks),
+                [sum(by_week[w][i] for w in weeks) / len(weeks)
+                 for i in range(3)])
+
+    off_form = {t: _recent(w) for t, w in off.items()}
+    off_form = {t: v for t, v in off_form.items() if v}
+    ranked = sorted(off_form, key=lambda t: -off_form[t][1][0])
+    rank_of = {t: i + 1 for i, t in enumerate(ranked)}
+    out = {}
+    for team, weeks in opps.items():
+        opp = next((o for w, o in weeks if w == nfl_week), None)
+        if not opp or opp not in off_form:
+            continue
+        own = _recent(deff.get(team) or {})
+        if not own:
+            continue
+        on, (oppr, ogive, osack) = off_form[opp]
+        dn, (_, dtake, dsack) = own
+        tag = (f"[STREAM W{nfl_week} vs "
+               f"{'LAR' if opp == 'LA' else opp}: "
+               f"opp last-{on}g {oppr:.1f} skill PPR/g "
+               f"(#{rank_of[opp]}/{len(ranked)}, low=soft), "
+               f"{ogive:.1f} giveaways/g, {osack:.1f} sacks allowed/g; "
+               f"own last-{dn}g {dtake:.1f} takeaways/g, "
+               f"{dsack:.1f} sacks/g]")
+        out[team] = tag
+        if team == "LA":
+            out["LAR"] = tag
+    return out
+
+
 # G5: playoff-schedule value multiplier, clamped so schedule never
 # dominates talent (a soft playoff slate is a nudge, not a verdict).
 G5_MIN_MULT, G5_MAX_MULT = 0.90, 1.10
