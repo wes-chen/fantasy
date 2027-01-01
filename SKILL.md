@@ -321,7 +321,16 @@ starts THIS week as a waiver DROP (2026-12-03 — a ROS starter on bye or
 hurt leaves a bench player filling a slot this week, the Dec 1 Ty
 Johnson case, W13 RB2 only because Henry/Jeanty were on bye; the drop
 pool and the G8 DROP CANDIDATES both protect this week's starters, named
-in a count note) and streams only decisive upgrades: a top-12 ROS
+in a count note) and every DEF surface (roster, top-FA, suggested
+ADD) carries a `[STREAM W.. vs OPP: opp last-6g skill PPR/g
+(#rank/32, low=soft), giveaways/g, sacks allowed/g; own last-6g
+takeaways/g, sacks/g]` tag (2027-01-01, Dec 31 Rams/Jacksonville
+lesson — a streamer named off availability + ROS rank alone is
+projection-following; the tag prints the matchup/form inputs so the
+call is analysis. Annotation only, never a rank/gate input;
+current-week partial rows excluded, bye/missing schedule = no tag,
+points-allowed is not in the free feed and is never claimed) and
+streams only decisive upgrades: a top-12 ROS
 unit 8+ ranks better than his current one — "current" is the keeper,
 the best-ranked unit on the roster, not whichever unit is listed first
 (2026-11-16: K/DEF carry no FantasyCalc value, so roster order used to
