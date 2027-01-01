@@ -2124,6 +2124,7 @@ def main():
     # is unavailable in every free source — target share + air-yards
     # share + snap% are the route proxies, never synthesized.
     nfl_usage, pweight, nfl_depth, nfl_err, nvp = {}, {}, {}, None, {}
+    _def_ctx = {}  # DEF streamer matchup/form tags (2026-12-31 lesson)
     _wide = False  # E12: widened below only when the nflverse fetch lands
     _pstart = (league.get("settings") or {}).get("playoff_week_start") or 15
     _pweeks = remaining_playoff_weeks(nfl_week, _pstart)
@@ -2142,8 +2143,22 @@ def main():
         pweight = fi.playoff_multipliers(nvp["games"], nvp["stats"], _pteams,
                                          tuple(_pweeks), wide=_wide)
         nfl_depth = fi.parse_depth_charts(nvp["depth"])
+        # DEF streamer context (2026-12-31): opponent + recent form on
+        # every DEF surface, so a streamer call is matchup analysis,
+        # not ROS-rank following. Annotation only, never a gate input.
+        try:
+            _def_ctx = fi.def_streamer_context(
+                nvp["stats"], nvp["games"], nfl_week)
+        except Exception:  # noqa: BLE001 - degrade to no tag
+            _def_ctx = {}
     except Exception as e:  # noqa: BLE001 - degraded paths below
         nfl_err = str(e)[:140]
+
+    def _stream_tag(pid):
+        p = players.get(str(pid), {})
+        if not isinstance(p, dict) or p.get("position") != "DEF":
+            return ""
+        return _def_ctx.get(p.get("team") or str(pid), "")
     _g5_range = "x0.7-1.3" if _wide else "x0.9-1.1"
 
     nkey_to_sid = {}  # (norm name, team, pos) -> sleeper id
@@ -2590,6 +2605,7 @@ def main():
             # it at a glance, same as every other roster position.
             return (f"{x['name']}({'FP-ROS #' + str(_r) if _r else 'unpriced'})"
                     f"{_btag(x)}{_itag(x)}{ptag_of(x['id'])}"
+                    f"{_stream_tag(x['id'])}"
                     + ("[ON-BLOCK: pending offer to %s]"
                        % onblock[x["id"]]["partner"]
                        if x["id"] in onblock else ""))
@@ -3296,7 +3312,7 @@ def main():
                     + (f"[!{inj}]" if inj else "")
                     + ("[CLAIM-PENDING]" if pid_s in claims else "")
                     + (_claimtag(pid_s) if _path(pid_s) == "claim" else "")
-                    + ptag_of(pid_s))
+                    + ptag_of(pid_s) + _stream_tag(pid_s))
         top = ", ".join(_fa_fmt(v, n, inj, pid_s)
                         for v, n, inj, pid_s in fa_by_pos[pos][:4])
         print(f"  top FA {pos}: {top or '(none)'}")
@@ -3640,7 +3656,8 @@ def main():
                     if not _sm["drop_needed"]:
                         _ln = (f"  ADD {_fan_e} ({pos}) — {_empty}; "
                                f"no drop needed (open bench slot)"
-                               + _pathtag(_pe, _fapid_e))
+                               + _pathtag(_pe, _fapid_e)
+                               + _stream_tag(_fapid_e))
                         sug.append((0, 0, 0, True, _fapid_e, _pe,
                                     attach_plan_note(_ln, _fapid_e,
                                                      None, plans)))
@@ -3658,6 +3675,7 @@ def main():
                                f"({_dp_e['pos']},{_dp_e['val']}) — "
                                f"{_empty}"
                                + _pathtag(_pe, _fapid_e)
+                               + _stream_tag(_fapid_e)
                                + _creates_tag_e
                                + div_adjust_tag(_dp_e)
                                + contingent_tag(_dp_e, _contingent))
@@ -3670,7 +3688,8 @@ def main():
                         _ln = (f"  ADD {_fan_e} ({pos}) — {_empty}; "
                                f"roster FULL and no droppable bench — "
                                f"a drop is required first"
-                               + _pathtag(_pe, _fapid_e))
+                               + _pathtag(_pe, _fapid_e)
+                               + _stream_tag(_fapid_e))
                         sug.append((0, 0, 0, True, _fapid_e, _pe,
                                     attach_plan_note(_ln, _fapid_e,
                                                      None, plans)))
@@ -3708,7 +3727,8 @@ def main():
                            f"your {pos} is {cur_inj}"
                            + _pathtag(_p, _fapid)
                            + on_bye_this_week_tag(kdef_byes.get(_fapid),
-                                                  nfl_week))
+                                                  nfl_week)
+                           + _stream_tag(_fapid))
                     sug.append((0, 0, cur["val"], True, _fapid, _p,
                                 attach_plan_note(_ln, _fapid, cur["id"],
                                                  plans)))
@@ -3728,7 +3748,8 @@ def main():
                                f"DROP {cur['name']} ({pos}) — "
                                f"your {pos} is on bye W{nfl_week} "
                                f"(scores zero)"
-                               + _pathtag(_pb, _fapid_b))
+                               + _pathtag(_pb, _fapid_b)
+                               + _stream_tag(_fapid_b))
                         sug.append((0, 0, cur["val"], True, _fapid_b, _pb,
                                     attach_plan_note(_ln, _fapid_b,
                                                      cur["id"], plans)))
@@ -3754,7 +3775,8 @@ def main():
                                f"DROP {cur['name']} ({pos},FP-ROS #{_cur_rank})"
                                + _pathtag(_p, _fapid)
                                + on_bye_this_week_tag(kdef_byes.get(_fapid),
-                                                      nfl_week))
+                                                      nfl_week)
+                               + _stream_tag(_fapid))
                         sug.append((_cur_rank - _fa_rank, 0, 0, False,
                                     _fapid, _p,
                                     attach_plan_note(_ln, _fapid, cur["id"],
