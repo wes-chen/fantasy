@@ -2629,6 +2629,58 @@ check("G5: playoff-bye override is 0.85 by design (not the 0.9-1.1 clamp)",
       _PB[("bye back", "KC", "RB")] == (0.85, "[PLAYOFF BYE W16]")
       and fi.G5_BYE_MULT == 0.85)
 
+# --- DEF streamer context (2026-12-31 Rams/Jacksonville lesson) ---
+# A streamer named off ROS rank alone is projection-following; the tag
+# carries opponent + recent form. Fixture: AAA offense is soft and
+# turnover-prone, BBB offense is strong; JAX faces AAA in W17, LA
+# faces BBB. A W17 stats row (partial current week) must not count.
+with tempfile.NamedTemporaryFile("w", suffix=".csv",
+                                 delete=False) as _fh:
+    _fh.write("season,game_type,week,away_team,home_team\n"
+              "2026,REG,17,AAA,JAX\n2026,REG,17,BBB,LA\n")
+    _GST = _fh.name
+with tempfile.NamedTemporaryFile("w", suffix=".csv",
+                                 delete=False) as _fh:
+    _fh.write(
+        "season_type,position,team,opponent_team,week,game_id,"
+        "rushing_yards,rushing_tds,passing_interceptions,"
+        "fumbles_lost_total,sacks_suffered\n"
+        "REG,QB,AAA,JAX,15,g1,100,0,2,1,4\n"
+        "REG,QB,AAA,JAX,16,g2,100,0,1,0,2\n"
+        "REG,QB,BBB,LA,15,g3,300,2,0,0,1\n"
+        "REG,QB,BBB,LA,16,g4,300,2,0,0,1\n"
+        "REG,QB,AAA,JAX,17,g5,900,9,0,0,0\n")
+    _SST = _fh.name
+_CTX = fi.def_streamer_context(_SST, _GST, 17)
+os.unlink(_GST)
+check("stream: soft turnover-prone opponent reads soft, form exact",
+      _CTX.get("JAX") == "[STREAM W17 vs AAA: opp last-2g 7.0 skill "
+      "PPR/g (#2/2, low=soft), 2.0 giveaways/g, 3.0 sacks allowed/g; "
+      "own last-2g 2.0 takeaways/g, 3.0 sacks/g]",
+      f"got {_CTX.get('JAX')}")
+check("stream: strong opponent ranks #1, LA/LAR keys both present",
+      _CTX.get("LA") == _CTX.get("LAR")
+      and "#1/2" in _CTX.get("LAR", "")
+      and "vs BBB" in _CTX.get("LAR", ""),
+      f"got {_CTX.get('LAR')}")
+check("stream: bye team gets no tag, never invented",
+      "KC" not in _CTX)
+with tempfile.NamedTemporaryFile("w", suffix=".csv",
+                                 delete=False) as _fh:
+    _fh.write("season,game_type,week,away_team,home_team\n"
+              "2026,REG,16,AAA,JAX\n")
+    _GST2 = _fh.name
+_CTX2 = fi.def_streamer_context(_SST, _GST2, 17)
+os.unlink(_GST2)
+os.unlink(_SST)
+check("stream: missing schedule week -> no tags at all",
+      _CTX2 == {})
+_tb_src_st = open(os.path.join(os.path.dirname(__file__), "..",
+                               "bin", "trade_board.py")).read()
+check("stream: tag wired on roster, top-FA and suggestion surfaces",
+      _tb_src_st.count("_stream_tag(") >= 8
+      and "def_streamer_context" in _tb_src_st)
+
 # --- E12 endgame: wide playoff-ceiling band + trade-lock countdown ---
 with tempfile.NamedTemporaryFile("w", suffix=".csv",
                                  delete=False) as _fh:
