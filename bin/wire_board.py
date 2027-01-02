@@ -87,6 +87,21 @@ Ranking rules, from the season's waiver lessons:
      rule 8 never saw the contingency. A backup who did not absorb
      touches, a stale Questionable starter, or a hurt backup earns
      no insurance.
+     Cover already mine (2027-01-02, Brooks/Jacobs lesson): the
+     absorbed-heir test above needs a fresh tag and a latest-week
+     role, so Chris Brooks — added Jan 1 as Monday insurance for
+     Questionable Josh Jacobs (DNP Thu/Fri, news-layer) — earned
+     no insurance label (Jacobs played a full W16 role, stale-Q
+     gate; Brooks 0 touches that week) and every ranked line
+     named Brooks the DROP, while the rule 12 audit below said
+     "cover already mine (Chris Brooks) — no add needed". The
+     two surfaces must agree: the clear next man up (rule 13
+     heir floor) already on Wesley's bench for his own
+     Questionable/Doubtful player is insurance, stale tag or
+     not — the audit still prints that contingency as live, and
+     dropping the cover before inactives strands the slot the
+     same way. cover_insurance below; pick_drop exclusion is
+     the existing insurance path.
      Contingent bench (2026-12-23, Bigsby lesson): the same heir
      shape behind an injured starter on ANOTHER roster is not
      insurance (no slot of Wesley's strands), but he is a live
@@ -1084,6 +1099,50 @@ def questionable_cover(roster_table, players, weekly_stats, rostered,
     return rows
 
 
+def cover_insurance(roster_table, players, weekly_stats, rostered,
+                    my_ids):
+    """{pid: label} for bench cover already mine (2027-01-02
+    Brooks/Jacobs lesson): for each Questionable/Doubtful player
+    on Wesley's roster (the rule 12 audit set), the first
+    already-mine absorber in audit order who is add-eligible and
+    the clear next man up (insurance_heir floor: depth <=2 or
+    >=20 snaps last played) is insurance for that player —
+    regardless of the stale-Q freshness gate or whether he
+    absorbed touches in the latest played week. insurance_label
+    (rule 8) requires both, so Brooks (depth 2, 19 snaps, added
+    Jan 1 as Monday cover for Jacobs) was the named DROP on
+    every ranked line while rule 12 printed him as the cover
+    already mine; a Q tag the freshness gate calls stale can be
+    a re-injury the practice reports know and the stats feed
+    does not (Jacobs DNP Thu/Fri), and the audit treats the
+    contingency as live either way. Only the first such absorber
+    per Q/Doubtful player is labeled — deeper same-team bodies
+    stay droppable — and a committee body below the heir floor
+    earns nothing. The caller merges labels onto bench entries
+    without an insurance label already; pick_drop's existing
+    insurance exclusion does the rest."""
+    rostered = {str(p) for p in (rostered or ())}
+    my_ids = {str(p) for p in (my_ids or ())}
+    labels = {}
+    for e in roster_table or []:
+        if e.get("role") not in ("starter", "bench"):
+            continue
+        if (e.get("injury") or "") not in COVER_STATUSES:
+            continue
+        pos, team = e.get("pos"), e.get("team")
+        if pos not in POSITIONS or not team:
+            continue
+        for a in _absorbers(e, players, weekly_stats,
+                            rostered, my_ids):
+            if (a["status"] == "mine" and a.get("add_eligible")
+                    and insurance_heir(a)):
+                labels.setdefault(
+                    a["pid"],
+                    f"{e.get('name')} [!{e['injury']}]")
+                break
+    return labels
+
+
 def injury_tag(entry):
     """' [!STATUS]' from an entry dict's injury field (or a raw
     status string); healthy/missing -> ''. Every wire-board surface
@@ -1515,6 +1574,20 @@ def main():
             roster_table.append(entry)
             if role == "bench":
                 bench.append(entry)
+
+    # Cover already mine (2027-01-02 Brooks/Jacobs): merge the
+    # rule 12 cover labels onto bench entries the absorbed-heir
+    # test left unlabeled, so the drop pool never names the
+    # cover the audit below calls already mine. Insurance wins
+    # over a contingent label — one flag, the live slot first.
+    _cover_ins = cover_insurance(roster_table, players,
+                                 weekly_stats, rostered, my_ids)
+    for _e in roster_table:
+        if (_e.get("role") == "bench"
+                and not _e.get("insurance")
+                and _e.get("pid") in _cover_ins):
+            _e["insurance"] = _cover_ins[_e["pid"]]
+            _e["contingent"] = None
 
     # Acquisition timing: recent drops + game kickoffs, trade-board model.
     recent_drops = {}
