@@ -7693,6 +7693,82 @@ check("wire: insurance adds wired once in main, header + flag + "
       f"count={_wire_src.count('healthy_insurance(')}")
 
 
+# Cover already mine is insurance (2027-01-02, Brooks/Jacobs):
+# Jacobs Questionable but played a full W16 role (stale-Q gate)
+# and Brooks absorbed nothing that week, so insurance_label
+# earned nothing and every ranked line named Brooks — added
+# Jan 1 as Monday Jacobs insurance — the DROP, while rule 12
+# printed him as the cover already mine. The clear next man up
+# already on the bench for a Q/Doubtful roster player is
+# insurance regardless of freshness/latest absorption.
+_brooks_players = {
+    "jacobs": {"full_name": "Josh Jacobs", "team": "GB",
+               "position": "RB", "depth_chart_order": 1},
+    "brooks": {"full_name": "Chris Brooks", "team": "GB",
+               "position": "RB", "depth_chart_order": 2},
+    "kaleb": {"full_name": "Kaleb Johnson", "team": "GB",
+              "position": "RB", "depth_chart_order": 4},
+}
+_brooks_stats = {
+    15: {"jacobs": {"gp": 1, "off_snp": 30, "rush_att": 10},
+         "brooks": {"gp": 1, "off_snp": 25, "rush_att": 8},
+         "kaleb": {"gp": 1, "off_snp": 8, "rush_att": 2}},
+    16: {"jacobs": {"gp": 1, "off_snp": 45, "rush_att": 20},
+         "brooks": {"gp": 1, "off_snp": 19, "rush_att": 0},
+         "kaleb": {"gp": 1, "off_snp": 8, "rush_att": 1}}}
+_brooks_roster = [
+    {"pid": "jacobs", "name": "Josh Jacobs", "pos": "RB",
+     "team": "GB", "role": "starter", "injury": "Questionable"},
+    {"pid": "brooks", "name": "Chris Brooks", "pos": "RB",
+     "team": "GB", "role": "bench", "injury": ""},
+    {"pid": "kaleb", "name": "Kaleb Johnson", "pos": "RB",
+     "team": "GB", "role": "bench", "injury": ""}]
+check("wire: cover already mine (Brooks shape) is insurance "
+      "despite stale-Q + zero latest touches; deeper body not",
+      wb.cover_insurance(_brooks_roster, _brooks_players,
+                         _brooks_stats,
+                         rostered={"jacobs", "brooks", "kaleb"},
+                         my_ids={"jacobs", "brooks", "kaleb"})
+      == {"brooks": "Josh Jacobs [!Questionable]"})
+check("wire: cover insurance needs Q/Doubtful + heir mine + "
+      "heir floor (healthy, FA heir, depth-4 committee: none)",
+      wb.cover_insurance(
+          [dict(_brooks_roster[0], injury="")]
+          + _brooks_roster[1:], _brooks_players, _brooks_stats,
+          rostered={"jacobs", "brooks", "kaleb"},
+          my_ids={"jacobs", "brooks", "kaleb"}) == {}
+      and wb.cover_insurance(
+          _brooks_roster, _brooks_players, _brooks_stats,
+          rostered={"jacobs"},
+          my_ids={"jacobs"}) == {}
+      and wb.cover_insurance(
+          _brooks_roster, _brooks_players, _brooks_stats,
+          rostered={"jacobs", "kaleb"},
+          my_ids={"jacobs", "kaleb"}) == {}
+      and wb.cover_insurance(
+          [dict(_brooks_roster[0], injury="Doubtful")]
+          + _brooks_roster[1:], _brooks_players, _brooks_stats,
+          rostered={"jacobs", "brooks", "kaleb"},
+          my_ids={"jacobs", "brooks", "kaleb"})
+      == {"brooks": "Josh Jacobs [!Doubtful]"})
+_brooks_bench = [
+    {"pid": "brooks", "name": "Chris Brooks", "pos": "RB",
+     "team": "GB", "weighted_volume": 4.0, "volumes": [8, 0],
+     "trend": "falling", "protected": False,
+     "insurance": "Josh Jacobs [!Questionable]"},
+    {"pid": "kaleb", "name": "Kaleb Johnson", "pos": "RB",
+     "team": "GB", "weighted_volume": 2.0, "volumes": [2, 1],
+     "trend": "falling", "protected": False,
+     "insurance": None}]
+check("wire: pick_drop never names cover-insurance bench "
+      "while another drop exists",
+      wb.pick_drop(_brooks_bench, "RB")["pid"] == "kaleb")
+check("wire: cover insurance wired once in main merge",
+      _wire_src.count("cover_insurance(") == 2
+      and "_cover_ins" in _wire_src,
+      f"count={_wire_src.count('cover_insurance(')}")
+
+
 # Late-window optionality (rule 14, 2026-12-26; Dec 24 TeSlaa:
 # Monday slot was the reason to roster him, board ranked pure
 # volume with no kickoff printed and he sat outside the top 25).
