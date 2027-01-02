@@ -56,7 +56,16 @@ player exists, flagged `[INSURANCE — cover for ...]` in the
 DROP PROTECTION table; as the whole bench he is named with the flag;
 stale-Q starter, cold backup, or hurt backup earns no insurance —
 Pacheco was the named DROP for the #1 add Dec 15-16 while Gibbs was
-Out, trend flat off one played week so rising protection missed it);
+Out, trend flat off one played week so rising protection missed it;
+cover already mine is insurance too (2027-01-02 Brooks/Jacobs
+lesson — Brooks, added Jan 1 as Monday cover for Questionable
+Jacobs, was the named DROP on every ranked line because Jacobs'
+full W16 role made the tag stale-Q and Brooks absorbed nothing
+that week, while the questionable-cover audit below called Brooks
+the cover already mine: the clear next man up already on the bench
+for Wesley's own Questionable/Doubtful player leaves the drop pool
+regardless of freshness or latest absorption, so the two surfaces
+never contradict; deeper/committee bodies stay droppable);
 contingent bench (2026-12-23 Bigsby lesson — the same absorbed-heir
 shape behind an injured starter on ANOTHER roster is a live option,
 not dead bench: every Dec 23 snapusa ADD named Tank Bigsby, heir to
