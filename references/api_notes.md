@@ -436,6 +436,20 @@ flags him `not a drop` and sorts him after droppable bench. Live
 case: Pacheco (16 touches W14, trend flat off one played week) was
 the named DROP for the #1 wire add Dec 15-16 while Gibbs was Out —
 rising-volume protection cannot see a one-week contingency.
+Extension (2027-01-02, Brooks/Jacobs): `cover_insurance()` labels
+the first already-mine absorber in rule 12 audit order who is
+add-eligible and clears the rule 13 heir floor (depth <=2 or >=20
+snaps last played) for a Questionable/Doubtful roster player,
+regardless of the stale-Q freshness gate or latest-week absorption;
+main merges it onto unlabeled bench entries (insurance wins over a
+contingent label). Live case: Brooks (depth 2, 19 snaps, 0 W16
+touches behind a full-role Jacobs) was the named DROP on every
+ranked line Jan 2 while rule 12 printed him as the cover already
+mine for Monday's Jacobs contingency — Wesley had added him Jan 1
+for exactly that. A stale tag can be a re-injury practice reports
+know (Jacobs DNP Thu/Fri) and the stats feed does not; the audit
+treats the contingency as live, so the drop pool must too. Deeper
+same-team bodies and below-floor committee absorbers earn nothing.
 
 ## Wire-board contingent bench
 
